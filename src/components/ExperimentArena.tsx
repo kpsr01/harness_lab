@@ -168,7 +168,7 @@ export function ExperimentScorecard({ baseline, challenger, running, replay, leg
   const challengerEval = challenger?.evaluation;
   const scoreDelta = hasCompleteGrade(baselineEval) && hasCompleteGrade(challengerEval) && baselineEval.evaluatorVersion === challengerEval.evaluatorVersion && baselineEval.totalChecks === challengerEval.totalChecks ? challengerEval.score - baselineEval.score : null;
   const equalScores = scoreDelta === 0;
-  const outcome = !bothComplete ? running ? "Experiment in progress" : "Awaiting complete results" : scoreDelta === null ? "No comparable evaluation" : equalScores ? "Equal verified correctness" : scoreDelta > 0 ? "Challenger improved correctness" : "Baseline achieved higher correctness";
+  const outcome = !bothComplete ? running ? "Experiment in progress" : "Awaiting complete results" : scoreDelta === null ? "No comparable evaluation" : equalScores ? "Equal verified correctness" : scoreDelta > 0 ? `Challenger passed ${challengerEval!.passedChecks - baselineEval!.passedChecks} more checks` : `Baseline passed ${baselineEval!.passedChecks - challengerEval!.passedChecks} more checks`;
   return (
     <section className="research-scorecard" aria-label="Experiment results">
       <div className="research-scorehead"><div><span className="research-label">{replay ? "Recorded replay" : running ? "Live observation" : "Experiment record"}</span><h2>{outcome}</h2></div><span className={`research-score-status ${running ? "running" : ""}`}>{running && <span className="research-dot" />}{running ? "Streaming evidence" : "Single-run observation"}</span></div>
@@ -176,7 +176,7 @@ export function ExperimentScorecard({ baseline, challenger, running, replay, leg
         <div className="research-comparison-head"><span>Harness</span><span>Checks passed</span><span>Elapsed</span><span>Model cost est.</span></div>
         {lanes.map((lane) => <div key={lane.ab} className={`research-comparison-row research-row-${lane.ab.toLowerCase()}`}>
           <span><span className={`research-proof-ab research-${lane.ab.toLowerCase()}`}>{lane.ab}</span><span>{lane.name}<small>{lane.run?.status ?? "waiting"}</small></span></span>
-          <span data-metric="Checks passed"><strong>{score(lane.run)}</strong></span>
+          <span data-metric="Checks passed"><strong>{score(lane.run)}</strong>{lane.run?.status==="completed"&&hasCompleteGrade(lane.run.evaluation)&&<span className="demo-score-track" aria-hidden="true"><i style={{width:`${Math.min(100,Math.max(0,lane.run.evaluation.passedChecks/lane.run.evaluation.totalChecks*100))}%`}}/></span>}</span>
           <span data-metric="Elapsed"><strong>{lane.run?.metrics.elapsedMs != null ? `${(lane.run.metrics.elapsedMs / 1000).toFixed(1)}s` : "—"}</strong></span>
           <span data-metric="Model cost">{lane.run?.metrics.estimatedCostUsd == null ? "—" : `$${lane.run.metrics.estimatedCostUsd.toFixed(4)}`}</span>
         </div>)}
