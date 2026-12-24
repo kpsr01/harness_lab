@@ -50,12 +50,15 @@ describe("grounded comparison debrief", () => {
     const report = buildComparisonDebrief(fixtures())!;
     const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const payload = JSON.parse(String(init?.body));
-      expect(payload.max_tokens).toBe(420);
+      expect(payload.max_tokens).toBe(640);
+      expect(payload.tool_choice).toEqual({type:"tool",name:"submit_debrief"});
       expect(payload.messages[0].content).not.toMatch(/private\.example|SECRET_TEST_VALUE|secret-event-id/);
-      return Response.json({content: [{type: "text", text: JSON.stringify(modelResult)}]});
+      return Response.json({content: [{type: "tool_use", name: "submit_debrief", input: modelResult}]});
     });
     await expect(generateAiDebrief(report, fetchMock as typeof fetch)).resolves.toEqual(modelResult);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    const fenced=vi.fn(async()=>Response.json({content:[{type:"text",text:"```json\n"+JSON.stringify(modelResult)+"\n```"}]}));
+    await expect(generateAiDebrief(report,fenced as typeof fetch)).resolves.toEqual(modelResult);
     const failed = vi.fn(async () => new Response("unavailable", {status: 503}));
     await expect(generateAiDebrief(report, failed as typeof fetch)).resolves.toBeNull();
     expect(failed).toHaveBeenCalledTimes(1);
