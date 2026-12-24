@@ -84,8 +84,8 @@ Observed elapsed time decreased 6.2%, model cost 4.2%, and input tokens 4.3%; eq
 - Anchor Browser: direct CDP sessions successfully inspected the live rendered preview; earlier 401 and 403 failures remain public.
 - Sentry, WorkOS, Instabox, Composio: optional code paths, unconfigured in production; no claim of successful live use.
 
-Open [Harness Lab](https://harness-lab-plum.vercel.app/), choose a seeded task, keep the model equal, enable just one module, select Daytona and the appropriate memory mode, then run the comparison. In Experiment options, isolate one module to repeat a three-pair study. Evolution selects candidates from the small approved list and tests the champion on a separate unseen task.
+Open [Harness Lab](https://harness-lab-plum.vercel.app/). The sponsor lab panel lets you load any of the three exact controlled setups or replay its actual record. The partner receipts below each scorecard show worker-observed operations and recovered checks, not just configured badges. You can also choose a seeded task, keep the model equal, enable just one module, select Daytona and the appropriate memory mode, then run the comparison. In Experiment options, isolate one module to repeat a three-pair study. Evolution selects candidates from the small approved list and tests the champion on a separate unseen task.
 
 The initial five public A/B pairs and three Evolution pairs produced 16 lane runs ($0.079683 estimated model cost). Two additional Anchor retest pairs produced four more lane runs, one failed integration verification and one successful. Including the normal-vs-code pair, these 22 lane runs had observed estimated model cost of $0.098113 (not a final bill).
 
-Run `npm run typecheck` and `npm test` for source validation. 99 contract and unit tests passed. The grader source is public; this is an honest controlled demonstration, not a tamper-proof benchmark.
+Run `npm run typecheck` and `npm test` for source validation. 104 contract and unit tests passed. The grader source is public; this is an honest controlled demonstration, not a tamper-proof benchmark.
