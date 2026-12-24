@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
 import "./globals.css";
@@ -20,6 +20,8 @@ export const metadata: Metadata = {
   description:
     "Design, fork, run, and independently evaluate coding-agent harnesses side by side in isolated sandboxes with real-time Convex streaming.",
 };
+
+export const viewport: Viewport = { themeColor: "#111b1a" };
 
 export default function RootLayout({
   children,

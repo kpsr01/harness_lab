@@ -39,7 +39,8 @@ export type PartnerId =
   | "firecrawl"
   | "mastra"
   | "instabox"
-  | "sentry";
+  | "sentry"
+  | "workos";
 
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high";
 
@@ -55,6 +56,7 @@ export interface ModelConfig {
 export interface CustomTaskInput {
   title: string;
   instructions: string;
+  githubRepo?: { repository: string; commitSha: string };
   starterFileName?: string;
   starterFileContent?: string;
   verifyCommand?: string;
@@ -185,7 +187,8 @@ export interface PartnerReadiness {
   configured: boolean;
   requiredEnvVars: string[];
   missingEnvVars: string[];
-  mode: "live" | "fallback" | "unconfigured";
+  mode: "configured" | "unconfigured";
+  evidence?: { status: "observed" | "failed" | "untested"; detail: string };
   docsUrl: string;
 }
 

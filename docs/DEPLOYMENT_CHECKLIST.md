@@ -1,0 +1,45 @@
+# Deploying the competition upgrade
+
+This upgrade changes both the Convex function contract and the Next.js launch path. Deploying only one side can break launches. Do not merge to the production branch and trigger the Vercel deploy until these prerequisites are ready.
+
+## 1. Configure the existing deployments
+
+Use secrets in the Vercel project settings (preview/production environments as appropriate) and Convex dashboard. Generate two independent random 32-byte values locally (for example, with `openssl rand -hex 32`). Never paste either into Git, a build log, a public preview, or chat.
+
+- `HARNESS_LAB_WORKER_TOKEN`: server-only value shared exactly between the Next.js deployment and the matching Convex deployment. It authorizes worker mutations; do not expose it to operators or browsers.
+- `HARNESS_LAB_ACCESS_TOKEN`: separate strong private operator access value, Next.js server only. Signed HttpOnly sessions authorize live launches. Keep the operator group small.
+- `HARNESS_LAB_APP_ORIGIN`: trusted app HTTPS URL, e.g. `https://harness-lab-plum.vercel.app`. Configure a distinct matching HTTPS origin in preview testing.
+- Keep `HARNESS_LAB_ALLOW_LOCAL` unset in every hosted environment. Local mode is not an OS-level sandbox.
+- Keep the existing provider credentials server-side (`ANTHROPIC_API_KEY`, configured partners, and other model providers if needed).
+
+Set separate credentials for optional adapters only after authorization, and verify each with a bounded smoke run before calling it live. In particular the readiness endpoint confirms configuration, not a successful paid integration.
+
+Optional WorkOS: Configure `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, `WORKOS_REDIRECT_URI` (matching the deployed `/api/auth/workos/callback`), and `WORKOS_OPERATOR_USER_IDS` (exact authorized WorkOS user IDs, comma-separated). The existing operator token remains required to sign sessions; do not allow every AuthKit identity to start paid runs.
+
+Optional browser grader: Set `HARNESS_LAB_DAYTONA_GRADER_SNAPSHOT` to a tested compatible snapshot containing Node, Playwright and Chromium to avoid per-run installs. Verify the actual variable and expected image from `.env.example`.
+
+Optional: Configure the Convex-only `HARNESS_LAB_PUBLIC_LEGACY_IDS` as an explicit comma-separated allowlist of reviewed seeded live runs. Default curation contains the two initial genuine Firecrawl and Kanban experiments. Do not add custom/private records or scripted replay records.
+
+## 2. Stage a paired rollout
+
+- Use an isolated Convex dev deployment and matching Vercel preview for validation. Never connect a preview frontend to production if its schema/function contract is incompatible.
+- Run dependency installation, TypeScript check, unit tests and production build. For browser grading, use a real Chromium executable and run `HARNESS_LAB_REQUIRE_BROWSER=1 npm test`. Browser unavailability is not a passing grade.
+- Push Convex code using the existing authenticated CLI on the intended deployment. Check the selected deployment before the command. Set the worker token on that deployment first. Deploy the matching frontend with the corresponding Vercel environment variables. Plan a short maintenance window, since the old frontend cannot perform the new authenticated mutations.
+- Do not open the anonymous paid-launch path as a shortcut. Visitors can already inspect approved public evidence without credentials.
+- Run one authorized short live seeded experiment after both deployments are up, and only then reopen the public demo link. Validate sandbox cleanup and actual cost before repeated trials.
+
+## 3. Verify the actual public entry point
+
+- Homepage works in a signed-out browser. Public original trace loads, the primary arena is clear, and no historical replay is presented as a new experiment.
+- Anonymous attempts at launch/cancel/worker mutation are rejected. Private/custom run data is not public.
+- Operator signs in with the private token; a single bounded Daytona pair works through the UI. Cancellation works across workers; stale lease expiry eventually reclaims a stuck run.
+- Check actual independently graded results, partner tool events and error handling. Do not claim browser or memory verification from credential presence.
+- Verify actual generated export in a disposable workspace with the exact config.
+- Set Sentry and optional provider configuration only where useful, review redaction, and confirm no sensitive content reaches monitoring.
+- Refresh the Build Break log with verified deployment facts, actual commit(s), measured results and limitations. Submit only after reviewing the public repo and live URL.
+
+## Boundaries
+
+A credential-free grading VM prevents generated code from executing on the credential-bearing Vercel server. It is not adversarial-proof: the public challenge/grader definitions are inspectable, and code executed alongside a grader can attempt to misrepresent results. Do not use this prototype as a secure multi-tenant benchmark for hostile users. Ship the demo with trusted operators and published seeded evidence. Vercel worker time limits and remote provider outages still apply; the Convex lease prevents indefinite queued/running state but does not promise automatic resumption of a paid job.
+
+Do not place real credentials into a demo, send secrets through browser preview URLs, or share private imported repository contents.

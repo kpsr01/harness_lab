@@ -1,4 +1,7 @@
+import { buildSync } from "esbuild";
+import path from "node:path";
 import type { HarnessConfig } from "@/lib/types/harness";
+import { validateExportConfig } from "./validate-export";
 
 export interface HarnessExportBundle {
   configJson: string;
@@ -6,130 +9,54 @@ export interface HarnessExportBundle {
   filename: string;
 }
 
-export function exportHarnessAsRunnableCode(
-  harness: HarnessConfig,
-): HarnessExportBundle {
-  const configJson = JSON.stringify(harness, null, 2);
-  const enabledList = JSON.stringify(harness.enabledModules);
-  const toolMode = harness.enabledModules.includes("parallel_tools")
-    ? "parallel"
-    : harness.toolExecutionMode;
+let cachedKernel: string | undefined;
+function getRuntimeKernel(): string {
+  return cachedKernel ??= buildSync({
+    absWorkingDir: process.cwd(),
+    stdin: {
+      contents: 'export { runExportedHarness } from "@/lib/export/run-exported-harness";',
+      resolveDir: process.cwd(),
+      loader: "ts",
+    },
+    alias: { "@": path.join(process.cwd(), "src") },
+    platform: "node",
+    target: "node22",
+    bundle: true,
+    packages: "external",
+    format: "esm",
+    write: false,
+    charset: "utf8",
+  }).outputFiles[0].text;
+}
 
-  const providerImport =
-    harness.model.provider === "openai"
-      ? `import { openaiProvider as createProvider } from "@earendil-works/pi-ai/providers/openai";`
-      : harness.model.provider === "google"
-        ? `import { googleProvider as createProvider } from "@earendil-works/pi-ai/providers/google";`
-        : `import { anthropicProvider as createProvider } from "@earendil-works/pi-ai/providers/anthropic";`;
-
-  const typescriptCode = `/**
- * Exported from Harness Lab
- * Harness: ${harness.name} (v${harness.version})
- * Modules: ${harness.enabledModules.join(", ") || "baseline (4 core tools only)"}
- *
- * Run with:
- *   npm install @earendil-works/pi-agent-core @earendil-works/pi-ai @earendil-works/pi-schema
- *   npx tsx ${harness.slug}.harness.ts "Fix the failing tests in this repo"
+/**
+ * Export a portable copy of the *current* real Pi runtime + exact saved config.
+ * The kernel is built once per server instance, with no untrusted source
+ * interpolation during compilation; package dependencies remain external.
  */
-import { Agent } from "@earendil-works/pi-agent-core";
-import { createModels } from "@earendil-works/pi-ai";
-${providerImport}
-import { obj, str } from "@earendil-works/pi-schema";
-import { execSync } from "node:child_process";
-import fs from "node:fs/promises";
-import path from "node:path";
-
-export const HARNESS_CONFIG = ${configJson} as const;
-
-const WORKSPACE = process.cwd();
-const ENABLED_MODULES = new Set<string>(${enabledList});
-
-function safePath(rel: string): string {
-  const resolved = path.resolve(WORKSPACE, rel);
-  if (!resolved.startsWith(WORKSPACE)) throw new Error("Path escapes workspace");
-  return resolved;
-}
-
-const coreTools = [
-  {
-    name: "read",
-    label: "Read File",
-    description: "Read a workspace file.",
-    parameters: obj({ path: str() }),
-    async execute(_id: string, params: { path: string }) {
-      const text = await fs.readFile(safePath(params.path), "utf8");
-      return { content: [{ type: "text" as const, text }], details: { path: params.path } };
-    },
-  },
-  {
-    name: "write",
-    label: "Write File",
-    description: "Write a workspace file.",
-    parameters: obj({ path: str(), content: str() }),
-    async execute(_id: string, params: { path: string; content: string }) {
-      await fs.writeFile(safePath(params.path), params.content, "utf8");
-      return { content: [{ type: "text" as const, text: \`Wrote \${params.path}\` }], details: {} };
-    },
-  },
-  {
-    name: "edit",
-    label: "Edit File",
-    description: "Replace exact text in a workspace file.",
-    parameters: obj({ path: str(), oldText: str(), newText: str() }),
-    async execute(_id: string, params: { path: string; oldText: string; newText: string }) {
-      const p = safePath(params.path);
-      const curr = await fs.readFile(p, "utf8");
-      if (!curr.includes(params.oldText)) throw new Error("Snippet not found");
-      await fs.writeFile(p, curr.replace(params.oldText, params.newText), "utf8");
-      return { content: [{ type: "text" as const, text: \`Edited \${params.path}\` }], details: {} };
-    },
-  },
-  {
-    name: "bash",
-    label: "Bash",
-    description: "Execute a shell command in the workspace.",
-    parameters: obj({ command: str() }),
-    async execute(_id: string, params: { command: string }) {
-      const out = execSync(params.command, { cwd: WORKSPACE, encoding: "utf8", timeout: 25_000 });
-      return { content: [{ type: "text" as const, text: out }], details: {} };
-    },
-  },
-];
-
-export async function runExportedHarness(taskPrompt: string) {
-  const models = createModels();
-  models.setProvider(createProvider());
-  const model = models.getModel("${harness.model.provider}", "${harness.model.modelId}");
-  if (!model) throw new Error("Configured model not found");
-
-  const agent = new Agent({
-    initialState: {
-      systemPrompt: HARNESS_CONFIG.systemPrompt,
-      model,
-      tools: coreTools,
-    },
-    streamFn: models.streamSimple.bind(models),
-    toolExecution: "${toolMode}",
-  });
-
-  agent.subscribe((event) => {
-    if (event.type === "tool_execution_start") {
-      console.log(\`[tool] \${event.toolName}\`);
-    }
-  });
-
-  console.log("Running exported harness with modules:", [...ENABLED_MODULES]);
-  await agent.prompt(taskPrompt);
-}
-
-if (process.argv[2]) {
-  void runExportedHarness(process.argv.slice(2).join(" "));
-}
+export function exportHarnessAsRunnableCode(input: HarnessConfig | unknown): HarnessExportBundle {
+  const harness = validateExportConfig(input);
+  const slug = harness.slug;
+  const configJson = JSON.stringify(harness, null, 2);
+  const runtimeRevision = process.env.VERCEL_GIT_COMMIT_SHA;
+  const revision = runtimeRevision && /^[a-f0-9]{40}$/i.test(runtimeRevision)
+    ? runtimeRevision : "local build (revision unavailable)";
+  const code = `// Harness Lab — portable runnable harness (actual current runtime, JavaScript ESM).
+// Runtime revision: ${revision}. Historical runs may have used an older runtime version.
+// Install in a separate empty runner directory (Node 22+):
+// npm install @earendil-works/pi-agent-core@1.11.0 @earendil-works/pi-ai@1.11.0 @earendil-works/pi-schema@1.11.0 @daytonaio/sdk@0.244.0 @mendable/firecrawl-js@4.61.0 supermemory@5.1.7 anchorbrowser@1.0.0 @sentry/nextjs@11.29.0
+// Configure DAYTONA_API_KEY and the selected provider's API key as environment variables.
+// Enable partner modules by configuring their required API keys.
+// node ${slug}.harness.mjs /path/to/trusted-workspace "Implement the task" /path/to/new-output-directory
+// Optional HARNESS_LAB_PREVIEW_URL for browser-assisted tasks (must be a real accessible preview).
+// The CLI does not reproduce the hosted Lab preview updater; provide your own accessible preview if needed.
+// Source is copied into a disposable Daytona sandbox; results are exported to a new directory.
+// Review your workspace for secrets before running. No configured credentials embedded.
+// Cost cap is an estimate of model cost only and does not cap paid partner or sandbox charges.
+// The exported CLI does not include Convex orchestration or independent benchmark grading.
+${getRuntimeKernel()}
+const HARNESS_CONFIG = ${configJson};
+await runExportedHarness(HARNESS_CONFIG, process.argv.slice(2));
 `;
-
-  return {
-    configJson,
-    typescriptCode,
-    filename: `${harness.slug}.harness.ts`,
-  };
+  return { configJson, typescriptCode: code, filename: `${slug}.harness.mjs` };
 }

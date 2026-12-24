@@ -965,6 +965,9 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
   let cachedTokens: number | null = null;
   let reasoningTokens: number | null = null;
   let estimatedCostUsd: number | null = null;
+  let guardedModelSpendUsd = 0;
+  let pendingModelEstimateUsd = 0;
+  let remotePartnerCalls = 0;
   let finalResponse = "";
   let stoppedReason: PiRunResult["stoppedReason"] = "completed";
   let errorMessage: string | undefined;
@@ -1008,6 +1011,41 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
   const { model, streamFn } =
     options.testOverride ?? resolveModelAndStream(options.harness);
 
+  const runStart = Date.now();
+  const budgetedStream: StreamFn = (requestModel, context, streamOptions) => {
+    // Estimate conservatively *before* dispatch, counting bytes rather than
+    // assuming a characters-per-token average. Account for cache-write rates
+    // and enforce actual reported usage between turns. Provider billing can
+    // still differ from estimates; display this as a model-only estimate.
+    const remaining = options.harness.budgets.maxCostUsd - guardedModelSpendUsd;
+    const cost = requestModel.cost;
+    const inputRate = Math.max(cost.input, cost.cacheWrite ?? 0, cost.cacheRead ?? 0);
+    const outputRate = cost.output;
+    const requested = Math.min(options.harness.model.maxTokens, requestModel.maxTokens);
+    const estimatedInputTokens = Buffer.byteLength(JSON.stringify(context.messages), "utf8") + 1024;
+    const estimate = (estimatedInputTokens * inputRate + requested * outputRate) / 1e6;
+    if (modelCalls >= options.harness.budgets.maxTurns ||
+        remaining <= 0 || !Number.isFinite(estimate) || estimate > remaining ||
+        (!options.testOverride && (inputRate <= 0 || outputRate <= 0))) {
+      stoppedReason = "budget_exceeded";
+      throw new Error("Estimated model cost/turn budget reached before dispatch.");
+    }
+    if (options.signal?.aborted) {
+      stoppedReason = "aborted";
+      throw new Error("Experiment cancelled.");
+    }
+    // Reserve before dispatch; only reconcile when the provider reports usage.
+    guardedModelSpendUsd += estimate;
+    pendingModelEstimateUsd = estimate;
+    return streamFn(requestModel, context, {
+      ...streamOptions,
+      maxTokens: requested,
+      temperature: options.harness.model.temperature,
+      maxRetries: 0,
+      timeoutMs: Math.max(1000, Math.min(60_000, options.harness.budgets.timeoutMs - (Date.now() - runStart))),
+    });
+  };
+
   const tools: AgentTool<any, any>[] = [
     ...buildCoreTools(options.sandbox, safeEmit, readFiles, safeFileChanged),
     ...buildOptionalModuleTools({
@@ -1045,17 +1083,22 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
       thinkingLevel: options.harness.model.thinkingLevel ?? "off",
       tools,
     },
-    streamFn,
+    streamFn: budgetedStream,
     toolExecution,
     transformContext: compactContext,
     beforeToolCall: async ({ toolCall, args }) => {
-      if (toolCalls >= maxToolCalls) {
+      if (toolCalls >= maxToolCalls || guardedModelSpendUsd >= options.harness.budgets.maxCostUsd) {
         stoppedReason = "budget_exceeded";
         return {
           block: true,
           reason: `Tool call budget reached (${maxToolCalls}). Stop and summarize your work.`,
           terminate: true,
         };
+      }
+
+      const paidTool = ["browser_inspect", "docs_fetch", "docs_search", "memory_save", "memory_search"].includes(toolCall.name);
+      if (paidTool && remotePartnerCalls >= 15) {
+        return { block: true, reason: "This lane's remote partner call limit (15) has been reached; continue without paid partner tools." };
       }
 
       // Plan Mode enforcement: require `plan` before modifying files
@@ -1093,6 +1136,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
         }
       }
 
+      if (paidTool) remotePartnerCalls += 1;
       toolCalls += 1;
       emitMetrics();
       safeEmit({
@@ -1114,7 +1158,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
       return undefined;
     },
     finishTurn: async (turn) => {
-      if (modelCalls >= maxTurns) {
+      if (modelCalls >= maxTurns || guardedModelSpendUsd >= options.harness.budgets.maxCostUsd) {
         stoppedReason = "budget_exceeded";
         return { action: "end" };
       }
@@ -1178,12 +1222,18 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
         if (typeof usage.cacheRead === "number") {
           cachedTokens = (cachedTokens ?? 0) + usage.cacheRead;
         }
-        if (usage.cost && typeof usage.cost.total === "number") {
+        if (typeof usage.reasoning === "number") reasoningTokens = (reasoningTokens ?? 0) + usage.reasoning;
+        if (usage.cost && Number.isFinite(usage.cost.total) && usage.cost.total >= 0) {
+          guardedModelSpendUsd = Math.max(0, guardedModelSpendUsd - pendingModelEstimateUsd) + usage.cost.total;
+          pendingModelEstimateUsd = 0;
           estimatedCostUsd = Number(
             ((estimatedCostUsd ?? 0) + usage.cost.total).toFixed(6),
           );
         }
       }
+      // Usage may be absent on errors; keep the reservation in the guarded
+      // total, not in displayed billed/estimated usage.
+      pendingModelEstimateUsd = 0;
       emitMetrics();
       const textBlocks = event.message.content
         .filter((b): b is { type: "text"; text: string } => b.type === "text")
@@ -1198,7 +1248,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
           detail: textBlocks.slice(0, 1200),
         });
       }
-      if (event.message.stopReason === "error") {
+      if (event.message.stopReason === "error" && stoppedReason !== "budget_exceeded" && stoppedReason !== "aborted") {
         stoppedReason = "error";
         errorMessage = event.message.errorMessage ?? "Model returned an error.";
       }
@@ -1212,7 +1262,11 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
       detail: `Model: ${options.harness.model.provider}/${options.harness.model.modelId} (thinking: ${options.harness.model.thinkingLevel ?? "off"}) | Modules: ${options.harness.enabledModules.join(", ") || "baseline only"}`,
     });
 
-    await agent.prompt(options.taskInstructions);
+    if (options.signal?.aborted) {
+      stoppedReason = "aborted";
+    } else {
+      await agent.prompt(options.taskInstructions);
+    }
   } catch (err) {
     const reason = stoppedReason as PiRunResult["stoppedReason"];
     if (reason !== "aborted" && reason !== "budget_exceeded") {

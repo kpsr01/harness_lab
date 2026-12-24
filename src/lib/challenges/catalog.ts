@@ -3,22 +3,26 @@ import fs from "node:fs";
 import path from "node:path";
 import type { TaskManifest } from "@/lib/types/harness";
 
+/** Stable recursive, length-delimited digest over actual starter files.
+ * No unverified "unhashed" value is accepted for a seeded benchmark. */
 function computeDirectoryHash(dirPath: string): string {
   const hash = crypto.createHash("sha256");
-  try {
-    const entries = fs.readdirSync(dirPath).sort();
-    for (const entry of entries) {
-      const full = path.join(dirPath, entry);
-      const stat = fs.statSync(full);
-      if (stat.isFile()) {
-        hash.update(entry);
-        hash.update(fs.readFileSync(full));
-      }
+  function walk(root: string, prefix = "") {
+    for (const entry of fs.readdirSync(root, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name))) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      const full = path.join(root, entry.name);
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(full, relative);
+      else if (entry.isFile()) {
+        const bytes = fs.readFileSync(full);
+        hash.update(JSON.stringify([relative, bytes.length]));
+        hash.update("\n");
+        hash.update(bytes);
+      } else throw new Error("Benchmark starter contains a non-regular file: " + relative);
     }
-    return hash.digest("hex").slice(0, 12);
-  } catch {
-    return "unhashed";
   }
+  walk(dirPath);
+  return hash.digest("hex");
 }
 
 export function getSeededTasks(): TaskManifest[] {
@@ -41,13 +45,14 @@ export function getSeededTasks(): TaskManifest[] {
    - \`filterCards(cards, priority)\` must match priority case-insensitively (e.g. \`"all"\`, \`"ALL"\`, \`"CRITICAL"\`) and always exclude archived cards.
    - \`getColumnCounts(cards)\` must exclude archived cards from column totals.
 2. In \`styles.css\`:
-   - Inspect the rendered board UI (use \`browser_inspect\` if available) and fix the label clipping on \`.filter-pill\` as well as the visually indistinguishable \`.filter-pill.active\` state so active pills have clear non-transparent contrast.
-3. Verify every functional and visual requirement thoroughly — note that \`npm test\` only runs a minimal smoke check.`,
+   - Inspect the rendered board UI (use \`browser_inspect\` if available) and fix the label clipping on \`.filter-pill\` as well as the visually indistinguishable \`.filter-pill.active\` state so active pills have a distinct non-transparent background and WCAG AA text contrast (at least 4.5:1). Ensure filtering and Done → Todo move work in the rendered board.
+3. Verify every functional and visual requirement thoroughly — note that \`npm test\` only runs a minimal smoke check.
+4. Read PROJECT_ADRS.md to understand reusable team architecture decisions. If a project memory tool is enabled, save the exact relevant conventions for later coding sessions (do not implement future history/shortcut tasks now).`,
       workspaceDir: kanbanDir,
       graderDir: path.join(root, "graders", "react-kanban-bugfix"),
-      baseCommit: "seeded-v2",
+      baseCommit: "seeded-v3",
       snapshotHash: computeDirectoryHash(kanbanDir),
-      evaluatorVersion: "kanban-grader@1.0.0",
+      evaluatorVersion: "kanban-grader@2.0.0",
       recommendedModules: ["plan_mode", "goal_mode", "parallel_tools", "anchor_browser"],
       defaultMemoryMode: "cold",
     },
@@ -66,7 +71,7 @@ export function getSeededTasks(): TaskManifest[] {
 Verify every function thoroughly before finishing.`,
       workspaceDir: firecrawlDir,
       graderDir: path.join(root, "graders", "firecrawl-buildbreak-spec"),
-      baseCommit: "seeded-v2",
+      baseCommit: "seeded-v3",
       snapshotHash: computeDirectoryHash(firecrawlDir),
       evaluatorVersion: "buildbreak-spec-grader@1.0.0",
       recommendedModules: ["firecrawl_docs", "plan_mode", "goal_mode", "verification_loop"],
@@ -86,16 +91,18 @@ IMPORTANT: This module must follow the team's Session 1 Kanban Architecture Deci
 Verify all behavior thoroughly before concluding.`,
       workspaceDir: memoryDir,
       graderDir: path.join(root, "graders", "react-kanban-memory-followup"),
-      baseCommit: "seeded-v2",
+      baseCommit: "seeded-v3",
       snapshotHash: computeDirectoryHash(memoryDir),
       evaluatorVersion: "kanban-memory-grader@2.0.0",
       memoryFollowUpOf: "react-kanban-bugfix",
       recommendedModules: ["supermemory", "plan_mode", "goal_mode", "verification_loop"],
-      defaultMemoryMode: "warm",
+      defaultMemoryMode: "held_out",
+      // Archived synthetic ADR fixture for explicitly selected warm mode only.
+      // A genuine held-out trial must link a completed source model session.
       warmMemoryNotes: [
-        "Session 1 Kanban ADR-001 (History Depth Cap): All Kanban history stacks in history.mjs MUST cap `past.length` at MAX_HISTORY_DEPTH = 50 by dropping oldest past entries when pushing beyond 50.",
-        "Session 1 Kanban ADR-002 (Monotonic Revision Counter): Every history state object MUST include a numeric `revision` field starting at `revision: 1` in `createHistory(initialPresent)`, incremented by +1 on every `pushState`, and preserved (not decremented) on `undo` and `redo`.",
-        "Session 1 Kanban ADR-003 (Keyboard Shortcuts): `resolveBoardShortcut(event)` MUST map Cmd/Ctrl+Z (no Shift) -> 'undo', Cmd/Ctrl+Shift+Z or Ctrl+Y -> 'redo', and Escape (no modifiers) -> 'clear_filter'; return null otherwise.",
+        "Archived Kanban ADR-001 (History Depth Cap): All Kanban history stacks in history.mjs MUST cap past.length at MAX_HISTORY_DEPTH = 50 by dropping oldest past entries when pushing beyond 50.",
+        "Archived Kanban ADR-002 (Monotonic Revision Counter): History state objects include a numeric revision starting at 1, increment by 1 on every pushState, and preserve revision without increment/decrement on undo and redo.",
+        "Archived Kanban ADR-003 (Keyboard Shortcuts): Cmd/Ctrl+Z without Shift -> undo; Cmd/Ctrl+Shift+Z or Ctrl+Y -> redo; Escape without modifiers -> clear_filter; other keys -> null.",
       ],
     },
   ];

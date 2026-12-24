@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as debrief from "../debrief.js";
 import type * as experiments from "../experiments.js";
 import type * as health from "../health.js";
 
@@ -18,6 +19,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  debrief: typeof debrief;
   experiments: typeof experiments;
   health: typeof health;
 }>;

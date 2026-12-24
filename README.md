@@ -1,56 +1,70 @@
-# Harness Lab
+# Harness Lab — Agent Wind Tunnel
 
-An interactive laboratory for designing, running, and evaluating coding-agent harnesses side by side — built for **Convex Build Break (Week 2)**.
+**A live experimental workstation for designing coding-agent harnesses.**
 
-Start with a minimal **Pi core** (`@earendil-works/pi-agent-core`) baseline (1 model, fixed short prompt, 4 tools: `read`, `write`, `edit`, `bash`, sequential execution), fork it into a challenger, toggle modular tools/middleware, race both agents in isolated sandboxes, inspect live Convex-streamed telemetry, verify outcomes with independent hidden graders, and export the winning harness as runnable TypeScript.
+Freeze the model and repo snapshot. Add a single tool, memory layer, or runtime policy. Watch two Pi-core agents work in parallel, compare verified outcomes, inspect the evidence, then refine and rerun. Built for **Convex Build Break Week 2**.
 
-## Architecture & Partner Stack
+[Live app](https://harness-lab-plum.vercel.app/) · [Experiment design and earlier run evidence](docs/EXPERIMENT_DESIGN.md) · [Deployment checklist](docs/DEPLOYMENT_CHECKLIST.md)
 
-- **Convex** (`convex/schema.ts`, `convex/experiments.ts`): Authoritative backend for versioned harnesses, tasks, experiments, runs, real-time streaming events (`useQuery`), live preview snapshots, and memory audit snapshots.
-- **Pi Core** (`src/lib/agent/pi-runner.ts`): Single modular runtime using `@earendil-works/pi-agent-core`, `@earendil-works/pi-ai`, and `@earendil-works/pi-schema` with 4 baseline tools plus 12 toggleable modules (**Plan Mode**, **`/goal` Mode**, **Code Search**, **Atomic Multi-Edit**, **Diff Self-Review**, **Read-Before-Edit Guard**, **Self-Verification Loop**, **Parallel Tools**, **Context Compaction**, **Anchor Browser**, **Firecrawl Docs**, and **Supermemory**).
-- **Daytona** (`src/lib/partners/daytona.ts`): Default isolated coding sandboxes via `@daytonaio/sdk` (falls back honestly to `local-isolated` when `DAYTONA_API_KEY` is unset).
-- **Mastra** (`src/lib/partners/mastra.ts`): Experiment lifecycle preflight & comparative synthesis outside the Pi agent loop (`@mastra/core`).
-- **Supermemory** (`src/lib/partners/supermemory.ts`): Namespace-isolated (`exp:<id>:<role>`) persistent project memory via `supermemory`, with warm-mode Session 1 ADR seeding.
-- **Anchor Browser** (`src/lib/partners/anchorbrowser.ts`, `src/app/api/preview/[runId]/route.ts`): Live headless Chromium DOM, computed CSS, and console inspection against each run's live preview URL.
-- **Firecrawl** (`src/lib/partners/firecrawl.ts`): Live JS-rendered external documentation scraping & search as clean Markdown via `@mendable/firecrawl-js`.
-- **Instabox** (`src/lib/partners/instabox.ts`): Alternative VM backend (`api.instabox.sh`) for infrastructure comparisons.
-- **Sentry** (`src/lib/partners/sentry.ts`): Redacted error capture and partner call tracing via `@sentry/nextjs`.
+## What to explore
 
-## Quick Start
+- **Experiment Arena:** task and control/challenger blueprints, module selection, live comparison, advanced configuration, and published experiment history.
+- **Harness X-Ray:** synchronized recorded or live execution timelines, partner/error/repetition evidence, and an evidence-based suggestion for the next single-variable experiment.
+- **Comparison debrief:** deterministic result summary with links into the trace; operators can optionally request one bounded AI interpretation of the sanitized evidence. Not a causal judge and not a substitute for deterministic grading.
+- **Ablation study:** a three-pair repeat sequence with identical task/model/settings and a single module change, explicit operator cost bounds, medians, ranges, and incomplete-trial reporting.
+- **Public pinned GitHub code:** choose a small public repo and full commit SHA as a custom starting snapshot. Both agents get the same archive; strict size/type/path checks and no local backend. Custom runs stay private.
+- **Cross-session memory:** select an authorized private previous live run with actual memory writes, and test a related held-out task in a new role-isolated namespace. A synthetic archive mode is separately labeled. Live provider smoke testing remains necessary.
+- **Portable harness:** export the actual selected compatible configuration and shared Pi runtime for use in a fresh Daytona sandbox. An old configuration exported against a newer engine is not bit-for-bit historical reproduction.
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-2. Start Convex dev backend:
-   - Local anonymous backend (no account required):
-     ```bash
-     CONVEX_AGENT_MODE=anonymous npx convex dev
-     ```
-   - Or link your Convex cloud deployment:
-     ```bash
-     npx convex login
-     npx convex dev
-     ```
-3. Configure `.env.local` (copy variable names from `.env.example`):
-   - Add at least one LLM key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY`) for live Pi runs.
-   - Add partner keys (`DAYTONA_API_KEY`, `SUPERMEMORY_API_KEY`, `FIRECRAWL_API_KEY`, `ANCHORBROWSER_API_KEY`, `INSTABOX_API_KEY`, `SENTRY_DSN`).
-4. Start Next.js in a second terminal:
-   ```bash
-   npm run dev
-   ```
-5. Open the app and click **Launch Live Race** (with an LLM key configured) or **Recorded Replay** (clearly labeled backup that streams an authentic paired run through live Convex subscriptions).
+## Architecture and partner integration
 
-## Verification & Scripts
+| Partner | Product role |
+| --- | --- |
+| Convex | Harness versions, tasks, paired runs, real-time traces, transactional launch limits, leases, cancellation and optional debrief records |
+| Daytona | Fresh remote coding workspaces and separate credential-free grading workspaces |
+| Firecrawl | Live external documentation search and retrieval module |
+| Anchor Browser | Deterministic remote browser inspection module |
+| Supermemory | Isolated project memory with authenticated same-role prior-run transfer, verified recall and separately labeled seeded ADR fallback |
+| Mastra | Workflow for real paired execution and comparison synthesis, outside the Pi runtime |
+| Sentry | Optional redacted error capture and operation tracing |
+| Instabox | Optional alternate VM backend; configuration and live validation required |
+| WorkOS | Optional AuthKit operator login, limited to explicitly allowlisted identities |
 
-- `npm test` — Run Vitest end-to-end tests (Pi core baseline vs. challenger in isolated sandboxes + independent hidden graders)
-- `npm run typecheck` — TypeScript check
-- `npm run build` — Production Next.js build
+Partner configuration and successful runtime evidence are distinct. The current production deployment was originally verified with Convex, Daytona and Firecrawl; other new/updated adapters require their own live smoke test. Never count a credential flag or dependency alone as a successful integration.
 
-## Demo Script (2 Minutes)
+All harnesses use the same Pi core runner with a minimal four-tool baseline: `read`, `write`, `edit`, `bash`. Optional modules cover planning, persistence, parallel tools, code search, batch edits, diff review, read-before-edit, verification, compaction, browser access, docs retrieval and project memory.
 
-1. Open Harness Lab and show the **Config Diff Strip** comparing **Pi Minimal Baseline** (4 tools, sequential) vs. **Challenger** (`Parallel Tools`, `Plan Tool`, `Verify Loop`).
-2. Click **Partners** to show live server-side credential readiness (no simulated integrations).
-3. Select **Fix React Kanban UI Clipping & State Bugs** and click **Launch Live Race** (or **Recorded Replay** if running offline without LLM keys).
-4. Watch both lanes stream live via Convex `useQuery` subscriptions: tool calls, terminal output, file diffs, and independent hidden grader checks (`6/6` vs `3/6`).
-5. Click **Export** to inspect and download the winning Challenger as standalone runnable TypeScript (`*.harness.ts`) + `harness.config.json`.
+## Quick start
+
+```bash
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+For local development, create or link a **development** Convex deployment using the approved CLI environment. Copy variable names from `.env.example` into `.env.local`. Configure your server-only operator and worker secrets, the matching Convex worker secret, one LLM, and remote provider credentials for live launches. Set `HARNESS_LAB_ALLOW_LOCAL=1` only in trusted offline development; it is not true isolation and cannot be used in hosted production.
+
+Run `npm run dev`. Guests can view a curated, recorded genuine live experiment without creating a run or incurring model charges. Operators can start new bounded experiments.
+
+Read [the paired deployment checklist](docs/DEPLOYMENT_CHECKLIST.md) before deploying this update; the app and Convex functions must be upgraded together.
+
+## Benchmark integrity
+
+- Frozen task manifest, checked starting snapshot, provider/model settings, effective module options, budgets and evaluator version.
+- Independent verification in a separate credential-free grading environment. Seeded grader source is public; this is not a tamper-proof adversarial benchmark.
+- New Kanban evaluator uses actual Chromium rendering, geometry/contrast and interaction assertions. Browser setup failure is explicit failed/incomplete evidence, not a CSS-regex fallback.
+- Custom tasks without a verification command are ungraded. A custom command inside the workspace has weaker independence than the seeded verification workflow.
+- Earlier production runs remain historical observations; recorded replay is a read of the original run, not a new experiment. Different grader versions must not be pooled.
+- Model cost estimates omit other provider/infrastructure charges unless explicitly measured. Single observations and multi-variable comparisons do not establish causal or statistical superiority.
+
+Run `HARNESS_LAB_REQUIRE_BROWSER=1 npm test` on a machine with a working Playwright Chromium runtime to require the full visual tests. `HARNESS_LAB_CHROMIUM_PATH` can specify a trusted local executable.
+
+## Suggested judge demo
+
+1. Open the arena with the minimal control and a challenger. Select one module and view the config difference.
+2. Show the real original Firecrawl race (0/6 vs 6/6). Expand the visual debrief and click a source trace event. Explain that four modules differed in that historical run, so it motivates rather than proves the proposed ablation.
+3. With a configured operator, launch a fresh single-module race or a bounded three-pair study. Watch both event streams and the verification.
+4. Promote a candidate to the next control and export its real harness.
+
+See [experiment research and methodology](docs/EXPERIMENT_DESIGN.md) for references, limitations and actual original deployment measurements. Refresh `hackathon.md` only with demonstrated results.

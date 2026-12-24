@@ -12,6 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { LiveEventDoc, LiveRunDoc } from "@/components/RunLane";
+import { applyPreviewCsp } from "@/lib/security/preview-csp";
 import { buildLivePreviewSrcDoc } from "@/lib/preview/render-html";
 import { buildUnifiedDiff } from "@/lib/diff/unified-diff";
 
@@ -349,7 +350,7 @@ function WorkspacePane({
     run?.status === "grading";
 
   const latestEvent = events.length > 0 ? events[events.length - 1] : null;
-  const popoutHref = run?._id && srcDoc ? `/api/preview/${run._id}` : null;
+  const popoutHref = run?.previewUrl && srcDoc && /^(https?:\/\/|\/api\/preview\/)/i.test(run.previewUrl) ? run.previewUrl : null;
 
   return (
     <div
@@ -439,7 +440,8 @@ function WorkspacePane({
             <iframe
               title={`${role}-ui-preview`}
               sandbox="allow-scripts"
-              srcDoc={srcDoc}
+              srcDoc={applyPreviewCsp(srcDoc)}
+              referrerPolicy="no-referrer"
               style={{
                 width: "100%",
                 height: 410,
@@ -683,7 +685,8 @@ export function SideBySideUiPreview({
 
       {/* Live UI Behavior & Visual Diff Strip (computed directly from real sandbox files) */}
       {hasRenderableUi && kanbanDeltas.length > 0 && effectiveView === "ui" && (
-        <div className="ui-delta-strip">
+        <div className="ui-delta-strip" aria-label="Source heuristics only, not verified browser checks">
+          <div className="source-heuristic-label">Source heuristics only · verify behavior in the preview or grader.</div>
           {kanbanDeltas.map((d) => {
             const differs = d.h1Ok !== d.h2Ok;
             return (

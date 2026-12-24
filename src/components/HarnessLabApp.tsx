@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "convex/react";
 import {
   AlertTriangle,
@@ -14,6 +14,9 @@ import {
   FlaskConical,
   GitFork,
   History,
+  LockKeyhole,
+  LogOut,
+  Link,
   Layers,
   Play,
   Plus,
@@ -25,6 +28,13 @@ import {
 } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { ModalSurface } from "@/components/ModalSurface";
+import { HarnessXRay } from "@/components/HarnessXRay";
+import type { TrialProposal } from "@/lib/analysis/trace-xray";
+import { ExperimentDebrief } from "@/components/ExperimentDebrief";
+import { ExperimentArena, ExperimentScorecard, moduleTitle } from "@/components/ExperimentArena";
+import { hasCompleteGrade } from "@/lib/grader/validity";
+import { buildAblationPair, summarizeAblationTrials } from "@/lib/modules/ablation";
 import { ExportModal } from "@/components/ExportModal";
 import { PartnerStackModal } from "@/components/PartnerStackModal";
 import { RunLane, type LiveEventDoc, type LiveRunDoc } from "@/components/RunLane";
@@ -62,7 +72,7 @@ interface ReadinessTask {
   defaultMemoryMode?: MemoryMode;
 }
 
-type WizardStep = 1 | 2 | 3 | 4 | 5;
+type WizardStep = 0 | 1 | 2 | 3 | 4 | 5;
 
 const STEPS: Array<{ id: WizardStep; label: string }> = [
   { id: 1, label: "Task" },
@@ -179,7 +189,24 @@ function HarnessModelColumn({
 }
 
 export function HarnessLabApp() {
-  const [step, setStep] = useState<WizardStep>(1);
+  const [step, setStep] = useState<WizardStep>(0);
+  const [loaded, setLoaded] = useState(false);
+  const [session, setSession] = useState({ required: true, authenticated: false, allowLocalBackend: false, configured: false, workerConfigured: false });
+  const [showAccess, setShowAccess] = useState(false);
+  const [accessToken, setAccessToken] = useState("");
+  const [accessError, setAccessError] = useState("");
+  const [accessLoading, setAccessLoading] = useState(false);
+  const [publishDemo, setPublishDemo] = useState(false);
+  const [privateReadToken, setPrivateReadToken] = useState<string | undefined>();
+  const [privateHistory, setPrivateHistory] = useState<Array<{ id: string; label: string; taskSlug?: string }>>([]);
+  const [memorySourceId, setMemorySourceId] = useState("");
+  const [viewingReplay, setViewingReplay] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState(false);
+  const [focusedEvidenceId, setFocusedEvidenceId] = useState<string | null>(null);
+  const [isolatedModule, setIsolatedModule] = useState<ModuleId | null>(null);
+  const [study, setStudy] = useState<{ module: ModuleId; trial: number; total: number; previous: Array<{ baseline: LiveRunDoc; challenger: LiveRunDoc }>; status: "running" | "done" | "stopped" } | null>(null);
+  const studyProcessedRef = useRef(new Set<string>());
+  const accessDialogRef = useRef<HTMLDialogElement>(null);
 
   const [tasks, setTasks] = useState<ReadinessTask[]>([]);
   const [partners, setPartners] = useState<PartnerReadiness[]>([]);
@@ -203,19 +230,15 @@ export function HarnessLabApp() {
       "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Pricing</title></head><body><h1>Pricing Calculator</h1></body></html>",
     verifyCommand: "",
   });
-  const [sandboxBackend, setSandboxBackend] = useState<SandboxBackend>("local-isolated");
+  const [sandboxBackend, setSandboxBackend] = useState<SandboxBackend>("daytona");
   const [memoryMode, setMemoryMode] = useState<MemoryMode>("cold");
 
   // Step 2-4 state: Per-harness configs
-  const [baseline, setBaseline] = useState<HarnessConfig>(() => createBaselineHarness());
-  const [challenger, setChallenger] = useState<HarnessConfig>(() =>
-    createDefaultChallengerHarness([
-      "plan_mode",
-      "goal_mode",
-      "parallel_tools",
-      "anchor_browser",
-    ]),
-  );
+  const [baseline, setBaseline] = useState<HarnessConfig>(() => { const initial = createBaselineHarness(); return { ...initial, budgets: { ...initial.budgets, timeoutMs: Math.min(initial.budgets.timeoutMs, 120_000) } }; });
+  const [challenger, setChallenger] = useState<HarnessConfig>(() => {
+    const initial = createDefaultChallengerHarness(["plan_mode", "goal_mode", "parallel_tools", "anchor_browser"]);
+    return { ...initial, budgets: { ...initial.budgets, timeoutMs: Math.min(initial.budgets.timeoutMs, 120_000) } };
+  });
   const [showAdvancedBudgets, setShowAdvancedBudgets] = useState(false);
 
   // Step 5 state: Live Comparison
@@ -248,8 +271,31 @@ export function HarnessLabApp() {
           setSandboxBackend("daytona");
         }
       })
+      .catch(() => setBannerError("Readiness check could not load. Refresh the page to try again."))
+      .finally(() => setLoaded(true));
+    void fetch("/api/session")
+      .then((r) => r.json())
+      .then((data) => {
+        if (typeof data.authenticated === "boolean") setSession(data);
+        if (data.allowLocalBackend && !data.required && data.authenticated) {
+          // Keep Daytona as the default; local is an explicit advanced development option.
+        }
+      })
       .catch(() => {});
+    try { setPrivateHistory(JSON.parse(sessionStorage.getItem("harness-private-history") ?? "[]")); } catch {}
+    const link = new URLSearchParams(window.location.search).get("experiment");
+    if (link) {
+      setSelectedExperimentId(link as Id<"experiments">);
+      try { setPrivateReadToken(sessionStorage.getItem(`harness-read:${link}`) ?? undefined); } catch {}
+      setStep(5);
+    }
   }, []);
+
+  useEffect(() => {
+    const dialog = accessDialogRef.current;
+    if (showAccess && dialog && !dialog.open) dialog.showModal();
+    if (!showAccess && dialog?.open) dialog.close();
+  }, [showAccess]);
 
   const recentExperiments = useQuery(api.experiments.listRecentExperiments, { limit: 20 });
   const activeExperimentId =
@@ -260,7 +306,7 @@ export function HarnessLabApp() {
 
   const liveState = useQuery(
     api.experiments.getExperimentLiveState,
-    activeExperimentId ? { experimentId: activeExperimentId } : "skip",
+    activeExperimentId && step === 5 ? { experimentId: activeExperimentId, ...(privateReadToken ? { readToken: privateReadToken } : {}) } : "skip",
   );
 
   const partnerMap = useMemo(
@@ -284,6 +330,12 @@ export function HarnessLabApp() {
 
   const handleSelectTask = (slug: string) => {
     setSelectedTaskSlug(slug);
+    setMemorySourceId("");
+    setIsolatedModule(null);
+    if (slug === "react-kanban-bugfix") {
+      setBaseline((prev) => ({ ...prev, budgets: { ...prev.budgets, timeoutMs: Math.min(prev.budgets.timeoutMs, 120_000) } }));
+      setChallenger((prev) => ({ ...prev, budgets: { ...prev.budgets, timeoutMs: Math.min(prev.budgets.timeoutMs, 120_000) } }));
+    }
     const task = tasks.find((t) => t.slug === slug);
     if (task) {
       setMemoryMode(task.defaultMemoryMode ?? "cold");
@@ -292,6 +344,7 @@ export function HarnessLabApp() {
         ...prev,
         version: prev.version + 1,
         enabledModules: [...rec],
+        moduleOptions: Object.fromEntries(MODULE_LIST.filter((module) => rec.includes(module.id)).map((module) => [module.id, prev.moduleOptions[module.id] ?? { ...module.defaultOptions }])),
         toolExecutionMode: rec.includes("parallel_tools")
           ? "parallel"
           : "sequential",
@@ -300,14 +353,17 @@ export function HarnessLabApp() {
   };
 
   const updateBaselineModel = (patch: Partial<HarnessConfig["model"]>) => {
+    setIsolatedModule(null);
     setBaseline((b) => ({ ...b, model: { ...b.model, ...patch } }));
   };
 
   const updateChallengerModel = (patch: Partial<HarnessConfig["model"]>) => {
+    setIsolatedModule(null);
     setChallenger((c) => ({ ...c, model: { ...c.model, ...patch } }));
   };
 
   const syncChallengerModelFromBaseline = () => {
+    setIsolatedModule(null);
     setChallenger((c) => ({ ...c, model: { ...baseline.model } }));
   };
 
@@ -317,6 +373,7 @@ export function HarnessLabApp() {
   };
 
   const toggleModule = (target: "baseline" | "challenger", id: ModuleId) => {
+    setIsolatedModule(null);
     const updater = (prev: HarnessConfig): HarnessConfig => {
       const exists = prev.enabledModules.includes(id);
       const nextModules = exists
@@ -329,6 +386,7 @@ export function HarnessLabApp() {
           ? "parallel"
           : "sequential",
         enabledModules: nextModules,
+        moduleOptions: Object.fromEntries(MODULE_LIST.filter((module) => nextModules.includes(module.id)).map((module) => [module.id, prev.moduleOptions[module.id] ?? { ...module.defaultOptions }])),
       };
     };
     if (target === "baseline") setBaseline(updater);
@@ -336,6 +394,7 @@ export function HarnessLabApp() {
   };
 
   const handleForkHarness1To2 = () => {
+    setIsolatedModule(null);
     setChallenger({
       ...baseline,
       name: "Harness 2 (Challenger)",
@@ -347,6 +406,7 @@ export function HarnessLabApp() {
   };
 
   const handleApplyRecommendedToH2 = () => {
+    setIsolatedModule(null);
     if (!activeTask?.recommendedModules) return;
     const rec = activeTask.recommendedModules;
     setChallenger((prev) => ({
@@ -359,73 +419,241 @@ export function HarnessLabApp() {
     }));
   };
 
-  const handleLaunchLive = async () => {
-    setBannerError(null);
-    setLaunching(true);
-    try {
-      const res = await fetch("/api/experiments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "live",
-          taskSlug: selectedTaskSlug,
-          ...(selectedTaskSlug === "custom" ? { customTask } : {}),
-          baseline,
-          challenger,
-          sandboxBackend,
-          memoryMode,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error ?? "Failed to launch experiment.");
-      }
-      setSelectedExperimentId(data.experimentId);
-      setShowToolComparison(false);
-      setStep(5);
-    } catch (err) {
-      setBannerError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLaunching(false);
+  const openExperiment = (id: string, readToken?: string, replay = false) => {
+    const currentToken = readToken ?? (() => {
+      try { return sessionStorage.getItem(`harness-read:${id}`) ?? undefined; } catch { return undefined; }
+    })();
+    if (currentToken) {
+      try { sessionStorage.setItem(`harness-read:${id}`, currentToken); } catch {}
     }
+    setPrivateReadToken(currentToken);
+    setSelectedExperimentId(id as Id<"experiments">);
+    setViewingReplay(replay);
+    setFocusedEvidenceId(null);
+    setShowToolComparison(false);
+    setShowHistory(false);
+    setStep(5);
+    window.history.replaceState(null, "", `?experiment=${encodeURIComponent(id)}`);
   };
+  const goHome = () => {
+    setStep(0);
+    setBannerError(null);
+    window.history.replaceState(null, "", window.location.pathname);
+  };
+  const authenticate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAccessLoading(true);
+    setAccessError("");
+    try {
+      const res = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: accessToken }) });
+      const data = await res.json();
+      if (!res.ok || !data.authenticated) throw new Error(data.error ?? "The token was not accepted.");
+      setSession((prev) => ({ ...prev, authenticated: true }));
+      setShowAccess(false);
+      setAccessToken("");
+    } catch (err) { setAccessError(err instanceof Error ? err.message : String(err)); }
+    finally { setAccessLoading(false); }
+  };
+  const logout = async () => {
+    await fetch("/api/session", { method: "DELETE" });
+    setSession((prev) => ({ ...prev, authenticated: false }));
+  };
+  const launchReady = Boolean(
+    session.workerConfigured && providers[baseline.model.provider]?.configured && providers[challenger.model.provider]?.configured &&
+    (sandboxBackend === "local-isolated" ? session.allowLocalBackend : partnerMap.get(sandboxBackend)?.configured) &&
+    [...baseline.enabledModules, ...challenger.enabledModules].every((id) => {
+      const partner = MODULE_LIST.find((module) => module.id === id)?.partnerId;
+      return !partner || partnerMap.get(partner)?.configured;
+    })
+  );
+  const requestLive = async (pair?: { baseline: HarnessConfig; challenger: HarnessConfig }) => {
+    let sourceToken: string | undefined;
+    if (memoryMode !== "cold" && memorySourceId && activeTask?.memoryFollowUpOf) {
+      try { sourceToken = sessionStorage.getItem(`harness-read:${memorySourceId}`) ?? undefined; } catch {}
+      if (!sourceToken) throw new Error("This source no longer has its private read capability; select a different prior run.");
+    }
+    const res = await fetch("/api/experiments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "live",
+        taskSlug: selectedTaskSlug,
+        ...(selectedTaskSlug === "custom" ? {
+          customTask: customTask.githubRepo?.repository.trim() ? { ...customTask, starterFileName: undefined, starterFileContent: undefined } : { ...customTask, githubRepo: undefined },
+        } : {}),
+        baseline: pair?.baseline ?? baseline,
+        challenger: pair?.challenger ?? challenger,
+        sandboxBackend,
+        memoryMode,
+        publishDemo: selectedTaskSlug !== "custom" && publishDemo && !sourceToken,
+        ...(sourceToken ? { memorySource: { experimentId: memorySourceId, readToken: sourceToken } } : {}),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? "Failed to launch experiment.");
+    if (data.privateReadToken) {
+      setPrivateHistory((prev) => {
+        const next = [{ id: data.experimentId as string, label: selectedTaskSlug === "custom" ? customTask.title : activeTask?.title ?? selectedTaskSlug, taskSlug: selectedTaskSlug }, ...prev.filter((item) => item.id !== data.experimentId)].slice(0, 20);
+        try { sessionStorage.setItem("harness-private-history", JSON.stringify(next)); } catch {}
+        return next;
+      });
+    }
+    openExperiment(data.experimentId, data.privateReadToken);
+  };
+  const isolateModule = (id: ModuleId) => {
+    const pair = buildAblationPair(baseline, id);
+    setBaseline(pair.baseline);
+    setChallenger(pair.challenger);
+    setIsolatedModule(id);
+  };
+  const handleLaunchLive = async () => {
+    if (!session.authenticated) { setShowAccess(true); return; }
+    setBannerError(null);
+    setStudy(null);
+    setLaunching(true);
+    try { await requestLive(); }
+    catch (err) { setBannerError(err instanceof Error ? err.message : String(err)); }
+    finally { setLaunching(false); }
+  };
+  const handleLaunchStudy = async () => {
+    if (!session.authenticated) { setShowAccess(true); return; }
+    if (!isolatedModule || !launchReady || launching) return;
+    setLaunching(true);
+    setBannerError(null);
+    studyProcessedRef.current.clear();
+    const pair = buildAblationPair(baseline, isolatedModule);
+    setStudy({ module: isolatedModule, trial: 1, total: 3, previous: [], status: "running" });
+    try { await requestLive(pair); }
+    catch (err) {
+      setBannerError(err instanceof Error ? err.message : String(err));
+      setStudy((prev) => prev ? { ...prev, status: "stopped" } : null);
+    } finally { setLaunching(false); }
+  };
+  useEffect(() => {
+    if (!study || study.status !== "running" || !liveState || !activeExperimentId || launching || liveState.experiment._id !== activeExperimentId) return;
+    if (!["completed", "failed", "cancelled"].includes(liveState.experiment.status)) return;
+    if (studyProcessedRef.current.has(activeExperimentId)) return;
+    studyProcessedRef.current.add(activeExperimentId);
+    const completed = liveState.baselineRun?.status === "completed" && liveState.challengerRun?.status === "completed";
+    const trial = { baseline: liveState.baselineRun as LiveRunDoc, challenger: liveState.challengerRun as LiveRunDoc };
+    const previous = trial.baseline && trial.challenger ? [...study.previous, trial] : study.previous;
+    if (!completed) {
+      setStudy({ ...study, previous, status: "stopped" });
+      return;
+    }
+    if (study.trial >= study.total) {
+      setStudy({ ...study, previous, status: "done" });
+      return;
+    }
+    setStudy({ ...study, previous, trial: study.trial + 1 });
+    setLaunching(true);
+    void requestLive(buildAblationPair(baseline, study.module)).catch((err) => {
+      setBannerError(err instanceof Error ? err.message : String(err));
+      setStudy((prev) => prev ? { ...prev, status: "stopped" } : null);
+    }).finally(() => setLaunching(false));
+  // Request configuration is locked to the active arena session while a study runs.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [study, liveState, activeExperimentId, launching]);
 
   const handleLaunchReplay = async () => {
     setBannerError(null);
+    setStudy(null);
     setLaunching(true);
     try {
+      const published = recentExperiments?.find((exp) => exp.runMode === "live" && exp.status === "completed" && exp.baselineRun?.status === "completed" && exp.challengerRun?.status === "completed" && hasCompleteGrade(exp.baselineRun.evaluation) && hasCompleteGrade(exp.challengerRun.evaluation));
+      if (published) { openExperiment(published._id, undefined, true); return; }
       const res = await fetch("/api/experiments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: "replay" }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error ?? "Failed to launch recorded replay.");
-      }
-      setSelectedExperimentId(data.experimentId);
-      setShowToolComparison(false);
-      setStep(5);
-    } catch (err) {
-      setBannerError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLaunching(false);
-    }
+      if (!res.ok) throw new Error(data.error ?? "No published recording is available.");
+      openExperiment(data.experimentId, data.privateReadToken, true);
+    } catch (err) { setBannerError(err instanceof Error ? err.message : String(err)); }
+    finally { setLaunching(false); }
   };
-
   const handleCancel = async () => {
     if (!activeExperimentId) return;
-    await fetch(`/api/experiments/${activeExperimentId}/cancel`, { method: "POST" });
+    setStudy((prev) => prev ? { ...prev, status: "stopped" } : null);
+    try {
+      const res = await fetch(`/api/experiments/${activeExperimentId}/cancel`, { method: "POST" });
+      if (!res.ok) throw new Error((await res.json()).error ?? "Cancellation failed.");
+    } catch (err) { setBannerError(err instanceof Error ? err.message : String(err)); }
   };
-
+  const savedConfig = (role: "baseline" | "challenger"): HarnessConfig | null => {
+    const saved = role === "baseline" ? liveState?.baselineHarness : liveState?.challengerHarness;
+    if (!saved) return null;
+    try {
+      return {
+        name: saved.name, slug: saved.slug, version: saved.version, description: saved.description,
+        systemPrompt: saved.systemPrompt, model: saved.model, toolExecutionMode: saved.toolExecutionMode,
+        enabledModules: (saved.enabledModules as ModuleId[]), moduleOptions: JSON.parse(saved.moduleOptionsJson), budgets: saved.budgets,
+      };
+    } catch { return null; }
+  };
+  const historicalTask = liveState && tasks.find((task) => task.slug === liveState.experiment.taskSlug);
+  const historicalRevisionChanged = Boolean(historicalTask && liveState && (historicalTask.snapshotHash !== liveState.experiment.snapshotHash || historicalTask.evaluatorVersion !== liveState.experiment.evaluatorVersion));
+  const historicalAvailable = (role: "baseline" | "challenger") => {
+    const config = savedConfig(role);
+    return Boolean(config && PROVIDER_MODELS[config.model.provider]?.some((model) => model.id === config.model.modelId) &&
+      config.enabledModules.every((id) => MODULE_LIST.some((module) => module.id === id)));
+  };
+  const canPrepareHistorical = Boolean(liveState?.experiment.runMode === "live" && historicalTask && historicalAvailable("baseline") && historicalAvailable("challenger") && study?.status !== "running" && !isRunning);
+  const loadHistoricalTask = () => {
+    if (!liveState) return;
+    setSelectedTaskSlug(liveState.experiment.taskSlug);
+    setSandboxBackend(liveState.experiment.sandboxBackend);
+    setMemoryMode(liveState.experiment.memoryMode);
+    setMemorySourceId("");
+    setPublishDemo(false);
+    setStudy(null);
+    goHome();
+    if (historicalRevisionChanged) setBannerError("The task or grader has been updated since this recording. Your comparison will use the current task revision, not the old recorded fixture.");
+  };
+  const prepareHistoricalTrial = (proposal: TrialProposal) => {
+    const harness = savedConfig(proposal.sourceRole);
+    if (!harness || !canPrepareHistorical) return;
+    const pair = buildAblationPair(harness, proposal.moduleId);
+    // Normalized pair always compares without vs. with the candidate layer.
+    if (historicalTask?.slug === "react-kanban-bugfix") {
+      pair.baseline.budgets.timeoutMs = Math.min(pair.baseline.budgets.timeoutMs, 120_000);
+      pair.challenger.budgets.timeoutMs = Math.min(pair.challenger.budgets.timeoutMs, 120_000);
+    }
+    setBaseline(pair.baseline); setChallenger(pair.challenger);
+    setIsolatedModule(proposal.moduleId);
+    loadHistoricalTask();
+  };
+  const promoteHistorical = (role: "baseline" | "challenger") => {
+    const harness = savedConfig(role);
+    if (!harness || !canPrepareHistorical) return;
+    if (historicalTask?.slug === "react-kanban-bugfix") harness.budgets = { ...harness.budgets, timeoutMs: Math.min(harness.budgets.timeoutMs, 120_000) };
+    setBaseline({ ...harness, name: "Promoted baseline" });
+    setChallenger({ ...harness, name: "Challenger", version: harness.version + 1 });
+    setIsolatedModule(null);
+    loadHistoricalTask();
+  };
   const handleExport = async () => {
-    const res = await fetch("/api/export", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ harness: challenger }),
-    });
-    const data = await res.json();
-    if (res.ok) setExportBundle(data);
+    try {
+      const saved = savedConfig("challenger");
+      if (step === 5 && !saved) throw new Error("The saved challenger configuration is not available for this record.");
+      const res = await fetch("/api/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ harness: saved ?? challenger }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Export failed.");
+      setExportBundle(data);
+    } catch (err) { setBannerError(err instanceof Error ? err.message : String(err)); }
+  };
+  const handleShare = async () => {
+    if (!activeExperimentId || privateReadToken) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/?experiment=${activeExperimentId}`);
+      setShareFeedback(true);
+      setTimeout(() => setShareFeedback(false), 1800);
+    } catch { setBannerError("Could not copy the link. Copy the address from your browser instead."); }
   };
 
   const displayedDiff = liveState?.experiment.changedVariables ?? configDiff;
@@ -435,7 +663,8 @@ export function HarnessLabApp() {
 
   const canProceedStep1 =
     selectedTaskSlug !== "custom" ||
-    (customTask.title.trim().length > 0 && customTask.instructions.trim().length > 0);
+    (customTask.title.trim().length > 0 && customTask.instructions.trim().length > 0 &&
+      (!customTask.githubRepo || (customTask.githubRepo.repository.trim() && /^[0-9a-f]{40}$/i.test(customTask.githubRepo.commitSha))));
 
   return (
     <div className="studio-shell">
@@ -444,7 +673,8 @@ export function HarnessLabApp() {
         <button
           type="button"
           className="studio-brand"
-          onClick={() => setStep(1)}
+          disabled={study?.status === "running"}
+          onClick={goHome}
         >
           <span className="studio-logo">
             <FlaskConical size={14} />
@@ -453,10 +683,11 @@ export function HarnessLabApp() {
         </button>
 
         <nav className="stepper" aria-label="Experiment setup steps">
+          <button type="button" className={`step-pill ${step === 0 ? "active" : ""}`} disabled={study?.status === "running"} onClick={goHome}>Arena</button>
           {STEPS.map((s) => {
             const isActive = step === s.id;
             const isDone = step > s.id;
-            const disabled = s.id === 5 && !activeExperimentId;
+            const disabled = (s.id === 5 && !activeExperimentId) || (study?.status === "running" && s.id !== 5);
             return (
               <button
                 key={s.id}
@@ -478,6 +709,7 @@ export function HarnessLabApp() {
           <button
             type="button"
             className="btn btn-ghost"
+            disabled={study?.status === "running"}
             onClick={() => setShowHistory(true)}
           >
             <History size={14} /> History
@@ -496,15 +728,44 @@ export function HarnessLabApp() {
           </button>
           <button
             type="button"
-            className="btn"
-            disabled={launching}
+            className="btn nav-replay"
+            disabled={launching || study?.status === "running"}
             onClick={handleLaunchReplay}
             title="Watch a clearly labeled recorded experiment stream live via Convex"
           >
-            <RotateCcw size={13} /> Demo Replay
+            <RotateCcw size={13} /> <span>Recording</span>
           </button>
+          {session.required && <button type="button" className="btn" onClick={session.authenticated ? logout : () => setShowAccess(true)}>
+            {session.authenticated ? <LogOut size={14}/> : <LockKeyhole size={14}/>} <span>{session.authenticated ? "Lock" : "Access"}</span>
+          </button>}
         </div>
       </header>
+      {bannerError && <div role="alert" className="global-error"><AlertTriangle size={17}/><span>{bannerError}</span><button className="btn btn-ghost" onClick={() => setBannerError(null)} aria-label="Dismiss error"><X size={15}/></button></div>}
+      {step === 0 && <>
+        <ExperimentArena
+          tasks={tasks} selectedTaskSlug={selectedTaskSlug} baseline={baseline} challenger={challenger}
+          partners={partners} sandboxBackend={sandboxBackend} configDiff={configDiff}
+          recent={(recentExperiments ?? []).filter((entry) => entry.baselineRun && entry.challengerRun) as unknown as import("@/components/ExperimentArena").ArenaExperiment[]}
+          loading={!loaded} launching={launching || study?.status === "running"} launchReady={launchReady} authenticated={session.authenticated}
+          isolatedModule={isolatedModule} publishDemo={!memorySourceId && publishDemo} onPublishDemo={(publish) => { if (!memorySourceId) setPublishDemo(publish); }} onStudy={handleLaunchStudy}
+          onChooseTask={handleSelectTask} onToggleModule={(id) => toggleModule("challenger", id)}
+          onIsolateModule={isolateModule} onLaunch={handleLaunchLive} onConfigure={() => setStep(1)}
+          onAccess={() => setShowAccess(true)} onOpenExperiment={(id) => { setStudy(null); openExperiment(id); }}
+          onHistory={() => setShowHistory(true)} onPartners={() => setShowPartners(true)}
+        />
+      </>}
+      <dialog ref={accessDialogRef} className="operator-dialog" onCancel={() => setShowAccess(false)} onClose={() => setShowAccess(false)}>
+        <form onSubmit={authenticate}>
+          <div className="operator-dialog-head"><LockKeyhole size={22}/><button type="button" className="btn btn-ghost" onClick={() => setShowAccess(false)} aria-label="Close access"><X size={18}/></button></div>
+          <h2>Operator access</h2><p>Browse the evidence without signing in. Running a new experiment requires the private operator token.</p>
+          {!session.configured && <p className="operator-error">Live operator access has not been configured on this deployment yet. Published experiments remain available.</p>}
+          {partnerMap.get("workos")?.configured && <a href="/api/auth/workos/login" className="btn btn-primary btn-lg">Sign in with WorkOS <ArrowRight size={15}/></a>}
+          <label htmlFor="operator-token" className="field-label">Access token</label>
+          <input id="operator-token" className="text-input" type="password" autoComplete="current-password" value={accessToken} onChange={(e) => setAccessToken(e.target.value)} required autoFocus />
+          {accessError && <p role="alert" className="operator-error">{accessError}</p>}
+          <button className="btn btn-primary btn-lg" disabled={accessLoading || !accessToken.trim() || !session.configured}>{accessLoading ? "Checking…" : "Unlock workspace"}</button>
+        </form>
+      </dialog>
 
       {/* STEP 1: SELECT TASK (SEEDED OR CUSTOM) */}
       {step === 1 && (
@@ -597,6 +858,16 @@ export function HarnessLabApp() {
                 />
               </div>
 
+              <div className="field-group">
+                <label className="publication-toggle"><input type="checkbox" checked={Boolean(customTask.githubRepo)} onChange={(e) => setCustomTask((prev) => ({ ...prev, githubRepo: e.target.checked ? { repository: "", commitSha: "" } : undefined }))} /> Import a public GitHub snapshot</label>
+                {customTask.githubRepo && <div className="choice-grid">
+                  <div className="field-group"><label className="field-label" htmlFor="repo-name">Repository</label>
+                    <input id="repo-name" className="text-input mono" placeholder="owner/repository" value={customTask.githubRepo.repository} onChange={(e) => setCustomTask((prev) => ({ ...prev, githubRepo: { repository: e.target.value, commitSha: prev.githubRepo?.commitSha ?? "" } }))} /></div>
+                  <div className="field-group"><label className="field-label" htmlFor="repo-commit">Pinned full commit SHA (40 hex characters)</label>
+                    <input id="repo-commit" className="text-input mono" autoComplete="off" spellCheck={false} placeholder="Commit SHA" value={customTask.githubRepo.commitSha} onChange={(e) => setCustomTask((prev) => ({ ...prev, githubRepo: { repository: prev.githubRepo?.repository ?? "", commitSha: e.target.value } }))} /></div>
+                </div>}
+                {customTask.githubRepo && <small style={{color:"var(--text-secondary)"}}>Public repo only. Max 160 files / 8MB; excludes symlinks, submodules and environment files. Imported experiments are private.</small>}
+              </div>
               <div className="choice-grid">
                 <div className="field-group">
                   <label className="field-label" htmlFor="custom-file">
@@ -604,6 +875,7 @@ export function HarnessLabApp() {
                   </label>
                   <input
                     id="custom-file"
+                    disabled={Boolean(customTask.githubRepo)}
                     className="text-input mono"
                     value={customTask.starterFileName ?? ""}
                     onChange={(e) =>
@@ -634,7 +906,7 @@ export function HarnessLabApp() {
                 </div>
               </div>
 
-              {customTask.starterFileName?.trim() && (
+              {!customTask.githubRepo && customTask.starterFileName?.trim() && (
                 <div className="field-group">
                   <label className="field-label" htmlFor="custom-content">
                     Starter File Contents
@@ -674,11 +946,13 @@ export function HarnessLabApp() {
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <span className="field-label">Sandbox</span>
               <div className="segmented">
-                {(["daytona", "local-isolated", "instabox"] as SandboxBackend[]).map((b) => (
+                {(["daytona", ...(session.allowLocalBackend ? ["local-isolated"] : []), "instabox"] as SandboxBackend[]).map((b) => (
                   <button
                     key={b}
                     type="button"
                     className={`segmented-btn mono ${sandboxBackend === b ? "active" : ""}`}
+                    disabled={b !== "local-isolated" && !partnerMap.get(b)?.configured}
+                    aria-pressed={sandboxBackend === b}
                     onClick={() => setSandboxBackend(b)}
                   >
                     {b}
@@ -704,6 +978,14 @@ export function HarnessLabApp() {
             </div>
           </div>
 
+          {activeTask?.memoryFollowUpOf && memoryMode !== "cold" && <div className="panel-card" style={{marginTop: 12}}>
+            <label className="field-label" htmlFor="memory-source">Prior session record</label>
+            <select id="memory-source" className="text-input" value={memorySourceId} onChange={(e) => { setMemorySourceId(e.target.value); if (e.target.value) setPublishDemo(false); }}>
+              <option value="">Archived team ADR fixture (initialized synthetic prior session)</option>
+              {privateHistory.filter((item) => item.taskSlug === activeTask.memoryFollowUpOf).map((item) => <option key={item.id} value={item.id}>{item.label} / #{item.id.slice(-8)} (actual session candidate)</option>)}
+            </select>
+            <p style={{fontSize:12, color:"var(--text-secondary)", margin:"8px 0 0"}}>{memorySourceId ? "The server verifies a completed prior live run with same-role recorded memory writes before transferring memory." : "Fixture-based memory is explicitly synthetic. To test actual cross-session retention, run the prior task privately with Supermemory, then select its recording here."}</p>
+          </div>}
           <div className="wizard-footer">
             <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
               Both harnesses run in separate isolated sandboxes from the same starting snapshot.
@@ -774,7 +1056,7 @@ export function HarnessLabApp() {
               onClick={() => setShowAdvancedBudgets((v) => !v)}
             >
               {showAdvancedBudgets ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              Shared Execution Budgets ({baseline.budgets.maxTurns} turns · {baseline.budgets.maxToolCalls} tool calls · {Math.round(baseline.budgets.timeoutMs / 1000)}s)
+              Shared execution budgets ({baseline.budgets.maxTurns} turns, {baseline.budgets.maxToolCalls} tools, {Math.round(baseline.budgets.timeoutMs / 1000)}s, ${baseline.budgets.maxCostUsd.toFixed(2)} estimated model cost cap per lane)
             </button>
             {showAdvancedBudgets && (
               <div
@@ -796,7 +1078,7 @@ export function HarnessLabApp() {
                     className="text-input mono"
                     value={baseline.budgets.maxTurns}
                     onChange={(e) =>
-                      updateSharedBudgets({ maxTurns: Number(e.target.value) || 16 })
+                      updateSharedBudgets({ maxTurns: Math.max(1, Math.min(40, Number(e.target.value) || 16)) })
                     }
                   />
                 </div>
@@ -810,7 +1092,7 @@ export function HarnessLabApp() {
                     className="text-input mono"
                     value={baseline.budgets.maxToolCalls}
                     onChange={(e) =>
-                      updateSharedBudgets({ maxToolCalls: Number(e.target.value) || 36 })
+                      updateSharedBudgets({ maxToolCalls: Math.max(1, Math.min(80, Number(e.target.value) || 36)) })
                     }
                   />
                 </div>
@@ -820,15 +1102,21 @@ export function HarnessLabApp() {
                     id="timeout-sec"
                     type="number"
                     min={30}
-                    max={280}
+                    max={selectedTaskSlug === "react-kanban-bugfix" ? 120 : 180}
                     className="text-input mono"
                     value={Math.round(baseline.budgets.timeoutMs / 1000)}
                     onChange={(e) =>
                       updateSharedBudgets({
-                        timeoutMs: (Number(e.target.value) || 180) * 1000,
+                        timeoutMs: Math.max(5, Math.min(selectedTaskSlug === "react-kanban-bugfix" ? 120 : 180, Number(e.target.value) || 180)) * 1000,
                       })
                     }
                   />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="cost-cap">Estimated model cost cap ($/lane)</label>
+                  <input id="cost-cap" type="number" min={0.01} max={1.5} step={0.05} className="text-input mono" value={baseline.budgets.maxCostUsd}
+                    onChange={(e) => updateSharedBudgets({ maxCostUsd: Math.max(.01, Math.min(1.5, Number(e.target.value) || 1.5)) })} />
+                  <span style={{fontSize: 10, color: "var(--text-secondary)"}}>Provider estimates; sandbox and partner charges are additional.</span>
                 </div>
               </div>
             )}
@@ -993,75 +1281,16 @@ export function HarnessLabApp() {
             ) : null}
           </div>
 
-          {bannerError && (
-            <div
-              className="panel-card"
-              style={{
-                marginBottom: 16,
-                borderColor: "rgba(239,68,68,0.45)",
-                color: "#fca5a5",
-                fontSize: 13,
-              }}
-            >
-              {bannerError}
-            </div>
-          )}
-
-          <div className="module-list">
-            {MODULE_LIST.map((mod) => {
-              const enabled = challenger.enabledModules.includes(mod.id);
-              const partner = mod.partnerId ? partnerMap.get(mod.partnerId) : undefined;
-              const needsKey =
-                partner && !partner.configured && partner.requiredEnvVars.length > 0;
-              return (
-                <button
-                  key={mod.id}
-                  type="button"
-                  role="switch"
-                  aria-checked={enabled}
-                  className={`module-row ${enabled ? "enabled" : ""}`}
-                  onClick={() => toggleModule("challenger", mod.id)}
-                >
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <span className="choice-title" style={{ fontSize: 13.5 }}>
-                        {mod.name}
-                      </span>
-                      <span className={enabled ? "badge badge-emerald mono" : "badge mono"} style={{ fontSize: 10 }}>
-                        {enabled ? "ON" : "OFF"}
-                      </span>
-                    </div>
-                    <div className="choice-body" style={{ fontSize: 12, marginTop: 4 }}>
-                      {mod.effectSummary}
-                    </div>
-                    {mod.partnerId && (
-                      <div style={{ marginTop: 8 }}>
-                        <span className={needsKey ? "badge badge-amber" : "badge badge-emerald"}>
-                          {partner?.name ?? mod.partnerId} · {needsKey ? "key unset" : "live"}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  <span className="switch-track" aria-hidden="true">
-                    <span className="switch-thumb" />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
           <div className="wizard-footer">
             <button type="button" className="btn btn-lg" onClick={() => setStep(3)}>
               <ArrowLeft size={15} /> Back
             </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-lg"
-              disabled={launching}
-              onClick={handleLaunchLive}
-            >
-              <Play size={14} /> {launching ? "Provisioning Sandboxes..." : "Run Comparison"}
-            </button>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+              {session.authenticated && selectedTaskSlug !== "custom" && !memorySourceId && <label className="publication-toggle"><input type="checkbox" checked={publishDemo} onChange={(e) => setPublishDemo(e.target.checked)} /> Publish to public history</label>}
+              <button type="button" className="btn btn-primary btn-lg" disabled={launching || (session.authenticated && !launchReady)} onClick={session.authenticated ? handleLaunchLive : () => setShowAccess(true)}>
+                {session.authenticated ? <Play size={14} /> : <LockKeyhole size={14}/>} {launching ? "Provisioning…" : session.authenticated ? "Run comparison" : "Unlock live runs"}
+              </button>
+            </div>
           </div>
         </main>
       )}
@@ -1075,9 +1304,10 @@ export function HarnessLabApp() {
                 <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700, letterSpacing: "-0.02em" }}>
                   {liveState?.experiment.title ?? "Live Comparison"}
                 </h1>
-                {liveState?.experiment.runMode === "replay" && (
-                  <span className="badge badge-amber">RECORDED REPLAY</span>
+                {(viewingReplay || liveState?.experiment.runMode === "replay") && (
+                  <span className="badge badge-amber">{liveState?.experiment.runMode === "replay" ? "LEGACY REPLAY" : "RECORDED LIVE RUN"}</span>
                 )}
+                {privateReadToken && <span className="badge"><LockKeyhole size={11}/> Private</span>}
                 {multiVarWarning && (
                   <span className="badge badge-amber">
                     <AlertTriangle size={11} /> Multi-variable
@@ -1090,6 +1320,8 @@ export function HarnessLabApp() {
                     <strong>{item.field}:</strong> {item.baselineValue} → {item.challengerValue}
                   </span>
                 ))}
+                {liveState?.experiment.baseCommit && <span className="diff-chip mono">Snapshot {liveState.experiment.snapshotHash?.slice(0,12)} · {liveState.experiment.baseCommit}</span>}
+                {historicalRevisionChanged && <span className="badge badge-amber">New reruns use updated task/grader</span>}
                 {liveState?.experiment.orchestratorNote && (
                   <span style={{ fontSize: 12, color: "var(--text-secondary)", marginLeft: 4 }}>
                     {liveState.experiment.orchestratorNote}
@@ -1099,24 +1331,51 @@ export function HarnessLabApp() {
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {isRunning && (
+              {isRunning && session.authenticated && (
                 <button type="button" className="btn btn-danger" onClick={handleCancel}>
                   <Square size={12} /> Cancel
                 </button>
               )}
-              <button type="button" className="btn" onClick={handleExport}>
+              {!privateReadToken && liveState && <button type="button" className="btn" onClick={handleShare}><Link size={13}/> {shareFeedback ? "Copied" : "Share"}</button>}
+              <button type="button" className="btn" onClick={handleExport} disabled={!liveState?.challengerHarness}>
                 <Code2 size={13} /> Export Harness
               </button>
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => setStep(1)}
+                onClick={goHome}
+                disabled={study?.status === "running"}
               >
                 <Plus size={13} /> New Comparison
               </button>
             </div>
           </div>
 
+          {liveState === null && <div className="panel-card"><h2>Experiment unavailable</h2><p>This experiment is private, no longer exists, or requires its original read token.</p><button className="btn" onClick={goHome}>Return to arena</button></div>}
+          {study && <section className="study-panel">
+            <div><span className="research-label">Ablation study / {moduleTitle(study.module)}</span><h2>{study.status === "running" ? `Pair ${study.trial} of ${study.total}` : study.status === "done" ? "Study complete" : "Study stopped"}</h2></div>
+            {study.status === "running" && <button type="button" className="btn" onClick={handleCancel}>Stop study</button>}
+            {study.previous.length > 0 && (() => {
+              const result = summarizeAblationTrials(study.previous);
+              return <div className="study-summary"><strong>{result.comparableTrials} comparable pairs</strong>
+                <span>Baseline: {result.baseline.passRate == null ? "—" : `${Math.round(result.baseline.passRate * 100)}%`} pass · {result.baseline.medianElapsedMs == null ? "—" : `${(result.baseline.medianElapsedMs / 1000).toFixed(1)}s`} median · {result.baseline.medianCostUsd == null ? "—" : `$${result.baseline.medianCostUsd.toFixed(4)}`}</span>
+                <span>Challenger: {result.challenger.passRate == null ? "—" : `${Math.round(result.challenger.passRate * 100)}%`} pass · {result.challenger.medianElapsedMs == null ? "—" : `${(result.challenger.medianElapsedMs / 1000).toFixed(1)}s`} median · {result.challenger.medianCostUsd == null ? "—" : `$${result.challenger.medianCostUsd.toFixed(4)}`}</span>
+                <span>Baseline elapsed range: {result.baseline.elapsedRangeMs ? result.baseline.elapsedRangeMs.map((n) => `${(n / 1000).toFixed(1)}s`).join("–") : "—"} · Challenger range: {result.challenger.elapsedRangeMs ? result.challenger.elapsedRangeMs.map((n) => `${(n / 1000).toFixed(1)}s`).join("–") : "—"}</span>
+                <small>{result.caveat}</small></div>;
+            })()}
+          </section>}
+          <ExperimentScorecard baseline={(liveState?.baselineRun as LiveRunDoc | null) ?? null} challenger={(liveState?.challengerRun as LiveRunDoc | null) ?? null} baselineEvents={(liveState?.baselineEvents as LiveEventDoc[]) ?? []} challengerEvents={(liveState?.challengerEvents as LiveEventDoc[]) ?? []} running={isRunning} replay={viewingReplay || liveState?.experiment.runMode === "replay"} legacyReplay={liveState?.experiment.runMode === "replay"} />
+          <ExperimentDebrief key={activeExperimentId ?? "none"} experimentId={activeExperimentId} readToken={privateReadToken} authenticated={session.authenticated} state={liveState ?? null} onEvidence={(id) => { setFocusedEvidenceId(id); document.getElementById("harness-xray")?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }} />
+          {/* SIDE-BY-SIDE LIVE UI & SANDBOX DIFF */}
+          <SideBySideUiPreview
+            key={activeExperimentId ?? "none"}
+            taskSlug={liveState?.experiment.taskSlug ?? selectedTaskSlug}
+            baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
+            challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
+            baselineEvents={(liveState?.baselineEvents as LiveEventDoc[]) ?? []}
+            challengerEvents={(liveState?.challengerEvents as LiveEventDoc[]) ?? []}
+          />
+          <HarnessXRay key={activeExperimentId ?? "none"} baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null} challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null} baselineEvents={(liveState?.baselineEvents as LiveEventDoc[]) ?? []} challengerEvents={(liveState?.challengerEvents as LiveEventDoc[]) ?? []} runMode={viewingReplay || liveState?.experiment.runMode === "replay" ? "replay" : "live"} legacyReplay={liveState?.experiment.runMode === "replay"} focusedEvidenceId={focusedEvidenceId} active={isRunning} availableModules={MODULE_LIST.filter((module) => !module.partnerId || partnerMap.get(module.partnerId)?.configured).map((module) => module.id)} onPrepareTrial={canPrepareHistorical ? prepareHistoricalTrial : undefined} onPromote={canPrepareHistorical ? promoteHistorical : undefined} />
           {/* TOP EXPANDABLE TOGGLE: Tool Calls & Live Trace Comparison (collapsed by default with light-blur peek) */}
           <section className="panel-card" style={{ padding: 14 }}>
             <button
@@ -1281,22 +1540,13 @@ export function HarnessLabApp() {
             )}
           </section>
 
-          {/* SIDE-BY-SIDE LIVE UI & SANDBOX DIFF */}
-          <SideBySideUiPreview
-            key={activeExperimentId ?? "none"}
-            taskSlug={liveState?.experiment.taskSlug ?? selectedTaskSlug}
-            baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
-            challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
-            baselineEvents={(liveState?.baselineEvents as LiveEventDoc[]) ?? []}
-            challengerEvents={(liveState?.challengerEvents as LiveEventDoc[]) ?? []}
-          />
+
         </main>
       )}
 
       {/* History Modal */}
       {showHistory && (
-        <div className="modal-backdrop" onClick={() => setShowHistory(false)}>
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <ModalSurface onClose={() => setShowHistory(false)} label="Published experiment history">
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: 16 }}>Experiment History</h3>
@@ -1309,16 +1559,20 @@ export function HarnessLabApp() {
               </button>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {privateHistory.length > 0 && <div className="panel-card" style={{marginBottom: 10}}>
+                <h4 style={{margin: "0 0 7px"}}><LockKeyhole size={12}/> Private runs in this session</h4>
+                {privateHistory.map((item) => <button key={item.id} type="button" className="choice-card" style={{width: "100%", marginTop: 6}} onClick={() => { setStudy(null); openExperiment(item.id); }}><span>{item.label}</span><span className="mono" style={{fontSize: 10}}>#{item.id.slice(-8)} · private</span></button>)}
+              </div>}
               {!recentExperiments || recentExperiments.length === 0 ? (
                 <div style={{ padding: 24, textAlign: "center", color: "var(--text-muted)", fontSize: 13 }}>
                   No experiments recorded yet.
                 </div>
               ) : (
                 recentExperiments.map((exp) => {
-                  const bScore = exp.baselineRun?.evaluation
+                  const bScore = exp.runMode === "live" && exp.baselineRun?.status === "completed" && hasCompleteGrade(exp.baselineRun.evaluation)
                     ? `${exp.baselineRun.evaluation.passedChecks}/${exp.baselineRun.evaluation.totalChecks}`
                     : "—";
-                  const cScore = exp.challengerRun?.evaluation
+                  const cScore = exp.runMode === "live" && exp.challengerRun?.status === "completed" && hasCompleteGrade(exp.challengerRun.evaluation)
                     ? `${exp.challengerRun.evaluation.passedChecks}/${exp.challengerRun.evaluation.totalChecks}`
                     : "—";
                   return (
@@ -1328,10 +1582,8 @@ export function HarnessLabApp() {
                       className={`choice-card ${exp._id === activeExperimentId ? "selected" : ""}`}
                       style={{ padding: 14 }}
                       onClick={() => {
-                        setSelectedExperimentId(exp._id);
-                        setShowToolComparison(false);
-                        setShowHistory(false);
-                        setStep(5);
+                        setStudy(null);
+                        openExperiment(exp._id);
                       }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, width: "100%" }}>
@@ -1340,15 +1592,14 @@ export function HarnessLabApp() {
                       </div>
                       <div className="mono" style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
                         H1: {bScore} · H2: {cScore} · {exp.sandboxBackend}
-                        {exp.runMode === "replay" ? " · REPLAY" : ""}
+                        {exp.runMode === "replay" ? " · LEGACY SCRIPTED REPLAY (not evidence)" : ""}
                       </div>
                     </button>
                   );
                 })
               )}
             </div>
-          </div>
-        </div>
+        </ModalSurface>
       )}
 
       {exportBundle && (

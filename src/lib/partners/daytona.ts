@@ -9,6 +9,19 @@ import type {
   SandboxSession,
 } from "./sandbox";
 
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_WORKSPACE_BYTES = 10 * 1024 * 1024;
+const MAX_FILES = 300;
+
+function safeRelativePath(input: string): string {
+  const cleaned = path.posix.normalize(input);
+  if (!input || path.posix.isAbsolute(input) || cleaned === "." || cleaned === ".." ||
+      cleaned.startsWith("../") || /[\\\0]/.test(input)) {
+    throw new Error("Invalid Daytona workspace path.");
+  }
+  return cleaned;
+}
+
 async function collectLocalFiles(
   root: string,
   prefix = "",
@@ -17,14 +30,22 @@ async function collectLocalFiles(
   const dir = prefix ? path.join(root, prefix) : root;
   const entries = await fs.readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
-    if (entry.name === "node_modules" || entry.name === ".git") continue;
+    if (entry.name === "node_modules" || entry.name === ".git" || /^\.env(?:\.|$)/.test(entry.name)) continue;
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     const full = path.join(root, rel);
     if (entry.isDirectory()) {
       out.push(...(await collectLocalFiles(root, rel)));
     } else if (entry.isFile()) {
+      const size = (await fs.stat(full)).size;
+      if (size > MAX_FILE_BYTES) throw new Error("Daytona seed file exceeds size limit.");
       out.push({ rel, content: await fs.readFile(full) });
+      if (out.length > MAX_FILES || out.reduce((total, file) => total + file.content.length, 0) > MAX_WORKSPACE_BYTES) {
+        throw new Error("Daytona seed workspace exceeds file limits.");
+      }
     }
+  }
+  if (out.length > MAX_FILES || out.reduce((total, file) => total + file.content.length, 0) > MAX_WORKSPACE_BYTES) {
+    throw new Error("Daytona seed workspace exceeds file limits.");
   }
   return out;
 }
@@ -85,21 +106,31 @@ export class DaytonaSandboxSession implements SandboxSession {
       ...(process.env.DAYTONA_TARGET ? { target: process.env.DAYTONA_TARGET } : {}),
     });
 
+    // Validate bounded input before allocating a remote sandbox.
+    const files = await collectLocalFiles(options.sourceWorkspaceDir);
     const sandbox = await daytona.create({
       language: "typescript",
+      ...(options.grading && process.env.HARNESS_LAB_DAYTONA_GRADER_SNAPSHOT?.trim()
+        ? { snapshot: process.env.HARNESS_LAB_DAYTONA_GRADER_SNAPSHOT.trim() }
+        : {}),
       labels: {
         app: "harness-lab",
         experimentId: options.experimentId,
         role: options.role,
       },
-      autoStopInterval: 15,
+      autoStopInterval: 5,
+      autoDeleteInterval: 0,
+      ttlMinutes: 10,
+      public: false,
+      envVars: {},
+      ...(options.blockOutbound ? { networkBlockAll: true } : {}),
     });
 
+    try {
     const baseWorkDir = (await sandbox.getWorkDir().catch(() => undefined)) || "/home/daytona";
     const workspaceRoot = path.posix.join(baseWorkDir, "harness-workspace");
     await DaytonaSandboxSession.ensureRemoteDir(sandbox, workspaceRoot);
 
-    const files = await collectLocalFiles(options.sourceWorkspaceDir);
     const baselineContents = new Map<string, string>();
     const createdDirs = new Set<string>([workspaceRoot]);
 
@@ -131,10 +162,14 @@ export class DaytonaSandboxSession implements SandboxSession {
       baselineContents,
       previewUrl,
     );
+    } catch (err) {
+      await daytona.delete(sandbox).catch(() => {});
+      throw err;
+    }
   }
 
   private remotePath(relativePath: string): string {
-    const cleaned = relativePath.replace(/^\/+/, "");
+    const cleaned = safeRelativePath(relativePath);
     const normalized = path.posix.normalize(`${this.workspaceRoot}/${cleaned}`);
     if (
       normalized !== this.workspaceRoot &&
@@ -146,11 +181,29 @@ export class DaytonaSandboxSession implements SandboxSession {
   }
 
   async readFile(relativePath: string): Promise<string> {
-    const buf = await this.sandbox.fs.downloadFile(this.remotePath(relativePath));
-    return buf.toString("utf8");
+    const remote = this.remotePath(relativePath);
+    const info = await this.sandbox.fs.getFileDetails(remote);
+    if (info.isDir || info.size > MAX_FILE_BYTES) throw new Error("Daytona file exceeds read limit.");
+    const stream = await this.sandbox.fs.downloadFileStream(remote, 20);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of stream) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        size += bytes.length;
+        if (size > MAX_FILE_BYTES) {
+          throw new Error("Daytona file exceeds read limit.");
+        }
+        chunks.push(bytes);
+      }
+    } finally {
+      stream.destroy();
+    }
+    return Buffer.concat(chunks).toString("utf8");
   }
 
   async writeFile(relativePath: string, content: string): Promise<void> {
+    if (Buffer.byteLength(content) > MAX_FILE_BYTES) throw new Error("Daytona file exceeds write limit.");
     const target = this.remotePath(relativePath);
     const dir = path.posix.dirname(target);
     if (dir !== this.workspaceRoot) {
@@ -253,7 +306,7 @@ console.log(JSON.stringify({
     const files: string[] = [];
 
     for (const entry of entries) {
-      if (entry.isDir) continue;
+      if (entry.isDir || entry.size > MAX_FILE_BYTES) continue;
       const fullPath =
         (entry as { path?: string }).path ??
         path.posix.join(this.workspaceRoot, entry.name);
@@ -262,6 +315,7 @@ console.log(JSON.stringify({
         : entry.name;
       if (
         !rel ||
+        /(^|\/)\.env(?:\.|$)/.test(rel) ||
         rel.startsWith("node_modules/") ||
         rel.includes("/node_modules/") ||
         rel.startsWith(".git/") ||
@@ -269,7 +323,8 @@ console.log(JSON.stringify({
       ) {
         continue;
       }
-      files.push(rel);
+      if (files.length >= MAX_FILES) throw new Error("Daytona workspace file cap exceeded.");
+      files.push(safeRelativePath(rel));
     }
 
     return Array.from(new Set(files)).sort();
@@ -279,12 +334,16 @@ console.log(JSON.stringify({
     const files = await this.listFiles();
     const changedFiles: string[] = [];
     const diffs: string[] = [];
-    for (const rel of files) {
-      const current = await this.readFile(rel).catch(() => "");
+    const currentFiles = new Set(files);
+    let total = 0;
+    for (const rel of new Set([...this.baselineContents.keys(), ...files])) {
+      const current = currentFiles.has(rel) ? await this.readFile(rel) : undefined;
+      total += Buffer.byteLength(current ?? "");
+      if (total > MAX_WORKSPACE_BYTES) throw new Error("Daytona diff exceeds workspace limit.");
       const base = this.baselineContents.get(rel);
       if (base !== current) {
         changedFiles.push(rel);
-        diffs.push(buildUnifiedDiff(rel, base ?? "", current));
+        diffs.push(buildUnifiedDiff(rel, base ?? "", current ?? ""));
       }
     }
     return { changedFiles, unifiedDiff: diffs.join("\n\n").slice(0, 14_000) };
@@ -292,9 +351,13 @@ console.log(JSON.stringify({
 
   async exportWorkspaceTo(targetDir: string): Promise<void> {
     const files = await this.listFiles();
+    let total = 0;
     for (const rel of files) {
       const content = await this.readFile(rel);
-      const localPath = path.join(targetDir, rel);
+      total += Buffer.byteLength(content);
+      if (total > MAX_WORKSPACE_BYTES) throw new Error("Daytona export exceeds workspace limit.");
+      const localPath = path.resolve(targetDir, safeRelativePath(rel));
+      if (!localPath.startsWith(path.resolve(targetDir) + path.sep)) throw new Error("Export path escapes target.");
       await fs.mkdir(path.dirname(localPath), { recursive: true });
       await fs.writeFile(localPath, content, "utf8");
     }
@@ -302,7 +365,7 @@ console.log(JSON.stringify({
 
   async destroy(): Promise<void> {
     if (this.destroyed) return;
+    await this.daytona.delete(this.sandbox);
     this.destroyed = true;
-    await this.daytona.delete(this.sandbox).catch(() => {});
   }
 }
