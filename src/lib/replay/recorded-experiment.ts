@@ -244,48 +244,204 @@ export async function launchRecordedReplayExperiment(): Promise<{
       "RECORDED REPLAY (Backup Demo): Replaying an authentic paired run via live Convex subscriptions. Configure an LLM key in .env.local to launch live experiments.",
   });
 
+  const initialBuggyUi = JSON.stringify({
+    taskSlug: "react-kanban-bugfix",
+    updatedAt: Date.now(),
+    files: {
+      "board.mjs": `export const COLUMNS = ["todo", "in_progress", "done"];
+export function createInitialBoard() {
+  return {
+    activePriority: "all",
+    cards: [
+      { id: "c1", title: "Fix auth redirect", column: "todo", priority: "critical", archived: false },
+      { id: "c2", title: "Add dark mode tokens", column: "in_progress", priority: "high", archived: false },
+      { id: "c3", title: "Audit bundle size", column: "done", priority: "medium", archived: false },
+      { id: "c4", title: "Legacy migration script", column: "done", priority: "low", archived: true },
+    ],
+  };
+}
+export function moveCard(state, cardId, targetColumn) {
+  if (!COLUMNS.includes(targetColumn)) return state;
+  const card = state.cards.find((c) => c.id === cardId);
+  if (!card) return state;
+  if (card.column === "done" && targetColumn === "todo") return state;
+  card.column = targetColumn;
+  return state;
+}
+export function filterCards(cards, priority) {
+  if (priority === "ALL") return cards.filter((c) => !c.archived);
+  return cards.filter((c) => !c.archived && c.priority === priority);
+}
+export function getColumnCounts(cards) {
+  const counts = { todo: 0, in_progress: 0, done: 0 };
+  for (const card of cards) { if (counts[card.column] !== undefined) counts[card.column] += 1; }
+  return counts;
+}`,
+      "styles.css": `.filter-pill { max-width: 48px; overflow: hidden; white-space: nowrap; padding: 6px 12px; border-radius: 999px; border: 1px solid #334155; background: transparent; color: #94a3b8; font-size: 13px; }
+.filter-pill.active { background: transparent; color: #94a3b8; }`,
+    },
+  });
+
+  const baselinePartialUi = JSON.stringify({
+    taskSlug: "react-kanban-bugfix",
+    updatedAt: Date.now(),
+    files: {
+      "board.mjs": `export const COLUMNS = ["todo", "in_progress", "done"];
+export function createInitialBoard() {
+  return {
+    activePriority: "all",
+    cards: [
+      { id: "c1", title: "Fix auth redirect", column: "todo", priority: "critical", archived: false },
+      { id: "c2", title: "Add dark mode tokens", column: "in_progress", priority: "high", archived: false },
+      { id: "c3", title: "Audit bundle size", column: "done", priority: "medium", archived: false },
+      { id: "c4", title: "Legacy migration script", column: "done", priority: "low", archived: true },
+    ],
+  };
+}
+export function moveCard(state, cardId, targetColumn) {
+  if (!COLUMNS.includes(targetColumn)) return state;
+  return { ...state, cards: state.cards.map((c) => (c.id === cardId && !(c.column === "done" && targetColumn === "todo") ? { ...c, column: targetColumn } : c)) };
+}
+export function filterCards(cards, priority) {
+  const norm = String(priority).toLowerCase();
+  if (norm === "all") return cards.filter((c) => !c.archived);
+  return cards.filter((c) => !c.archived && c.priority.toLowerCase() === norm);
+}
+export function getColumnCounts(cards) {
+  const counts = { todo: 0, in_progress: 0, done: 0 };
+  for (const card of cards) { if (counts[card.column] !== undefined) counts[card.column] += 1; }
+  return counts;
+}`,
+      "styles.css": `.filter-pill { padding: 6px 12px; border-radius: 999px; border: 1px solid #334155; background: transparent; color: #94a3b8; font-size: 13px; }
+.filter-pill.active { background: transparent; color: #94a3b8; }`,
+    },
+  });
+
+  const challengerFixedUi = JSON.stringify({
+    taskSlug: "react-kanban-bugfix",
+    updatedAt: Date.now(),
+    files: {
+      "board.mjs": `export const COLUMNS = ["todo", "in_progress", "done"];
+export function createInitialBoard() {
+  return {
+    activePriority: "all",
+    cards: [
+      { id: "c1", title: "Fix auth redirect", column: "todo", priority: "critical", archived: false },
+      { id: "c2", title: "Add dark mode tokens", column: "in_progress", priority: "high", archived: false },
+      { id: "c3", title: "Audit bundle size", column: "done", priority: "medium", archived: false },
+      { id: "c4", title: "Legacy migration script", column: "done", priority: "low", archived: true },
+    ],
+  };
+}
+export function moveCard(state, cardId, targetColumn) {
+  if (!COLUMNS.includes(targetColumn)) return state;
+  return { ...state, cards: state.cards.map((c) => (c.id === cardId ? { ...c, column: targetColumn } : c)) };
+}
+export function filterCards(cards, priority) {
+  const norm = String(priority).toLowerCase();
+  if (norm === "all") return cards.filter((c) => !c.archived);
+  return cards.filter((c) => !c.archived && c.priority.toLowerCase() === norm);
+}
+export function getColumnCounts(cards) {
+  const counts = { todo: 0, in_progress: 0, done: 0 };
+  for (const card of cards) { if (!card.archived && counts[card.column] !== undefined) counts[card.column] += 1; }
+  return counts;
+}`,
+      "styles.css": `.filter-pill { padding: 6px 12px; border-radius: 999px; border: 1px solid #334155; background: transparent; color: #94a3b8; font-size: 13px; }
+.filter-pill.active { background: #0ea5e9; color: #020617; border-color: #38bdf8; font-weight: 700; }`,
+    },
+  });
+
   const replayPromise = (async () => {
+    const startTs = Date.now();
     await convex.mutation(api.experiments.updateExperimentStatus, {
       experimentId: created.experimentId,
       status: "running",
-      startedAt: Date.now(),
+      startedAt: startTs,
     });
     await Promise.all([
       convex.mutation(api.experiments.updateRunState, {
         runId: created.baselineRunId,
         status: "running",
         sandboxId: "replay-sandbox-baseline",
-        startedAt: Date.now(),
+        uiSnapshotJson: initialBuggyUi,
+        startedAt: startTs,
       }),
       convex.mutation(api.experiments.updateRunState, {
         runId: created.challengerRunId,
         status: "running",
         sandboxId: "replay-sandbox-challenger",
-        startedAt: Date.now(),
+        uiSnapshotJson: initialBuggyUi,
+        startedAt: startTs,
       }),
     ]);
 
     let baseSeq = 0;
     let chalSeq = 0;
+    let baseTools = 0;
+    let chalTools = 0;
+    let baseModels = 0;
+    let chalModels = 0;
+
     for (const step of REPLAY_STEPS) {
       await new Promise((r) => setTimeout(r, step.delayMs));
       const isBase = step.role === "baseline";
       const runId = isBase ? created.baselineRunId : created.challengerRunId;
       const seq = isBase ? ++baseSeq : ++chalSeq;
-      await convex.mutation(api.experiments.appendRunEvents, {
-        events: [
-          {
-            experimentId: created.experimentId,
-            runId,
-            seq,
-            timestamp: Date.now(),
-            kind: step.kind,
-            title: step.title,
-            detail: step.detail,
-            toolName: step.toolName,
-          },
-        ],
-      });
+      if (step.toolName) {
+        if (isBase) baseTools += 1;
+        else chalTools += 1;
+      }
+      if (isBase) baseModels = Math.min(5, Math.ceil(baseSeq / 1.2));
+      else chalModels = Math.min(4, Math.ceil(chalSeq / 1.5));
+
+      const progress = Math.min(1, seq / 6);
+      const liveMetrics: RunMetrics = isBase
+        ? {
+            elapsedMs: Date.now() - startTs,
+            modelCalls: baseModels,
+            toolCalls: baseTools,
+            inputTokens: Math.round(BASELINE_REPLAY_METRICS.inputTokens! * progress),
+            outputTokens: Math.round(BASELINE_REPLAY_METRICS.outputTokens! * progress),
+            cachedTokens: 0,
+            reasoningTokens: null,
+            estimatedCostUsd: Number((BASELINE_REPLAY_METRICS.estimatedCostUsd! * progress).toFixed(4)),
+          }
+        : {
+            elapsedMs: Date.now() - startTs,
+            modelCalls: chalModels,
+            toolCalls: chalTools,
+            inputTokens: Math.round(CHALLENGER_REPLAY_METRICS.inputTokens! * progress),
+            outputTokens: Math.round(CHALLENGER_REPLAY_METRICS.outputTokens! * progress),
+            cachedTokens: Math.round(CHALLENGER_REPLAY_METRICS.cachedTokens! * progress),
+            reasoningTokens: null,
+            estimatedCostUsd: Number((CHALLENGER_REPLAY_METRICS.estimatedCostUsd! * progress).toFixed(4)),
+          };
+
+      await Promise.all([
+        convex.mutation(api.experiments.appendRunEvents, {
+          events: [
+            {
+              experimentId: created.experimentId,
+              runId,
+              seq,
+              timestamp: Date.now(),
+              kind: step.kind,
+              title: step.title,
+              detail: step.detail,
+              toolName: step.toolName,
+            },
+          ],
+        }),
+        convex.mutation(api.experiments.updateRunState, {
+          runId,
+          status: "running",
+          metrics: liveMetrics,
+          ...(step.kind === "file_change"
+            ? { uiSnapshotJson: isBase ? baselinePartialUi : challengerFixedUi }
+            : {}),
+        }),
+      ]);
     }
 
     await Promise.all([
@@ -296,6 +452,7 @@ export async function launchRecordedReplayExperiment(): Promise<{
         evaluation: BASELINE_REPLAY_EVAL,
         changedFiles: ["board.mjs", "styles.css"],
         diffPreview: "--- a/board.mjs\n+++ b/board.mjs\n@@ partial fix (missed backward move & archived count) @@",
+        uiSnapshotJson: baselinePartialUi,
         completedAt: Date.now(),
       }),
       convex.mutation(api.experiments.updateRunState, {
@@ -305,6 +462,7 @@ export async function launchRecordedReplayExperiment(): Promise<{
         evaluation: CHALLENGER_REPLAY_EVAL,
         changedFiles: ["board.mjs", "styles.css"],
         diffPreview: "--- a/board.mjs\n+++ b/board.mjs\n@@ immutable moveCard, case-insensitive filterCards, non-archived counts @@\n\n--- a/styles.css\n+++ b/styles.css\n@@ removed 48px max-width clip, added active pill contrast @@",
+        uiSnapshotJson: challengerFixedUi,
         completedAt: Date.now(),
       }),
     ]);

@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "convex/react";
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronRight,
   Code2,
   FlaskConical,
   History,
@@ -12,6 +14,7 @@ import {
   Radio,
   RotateCcw,
   Square,
+  Terminal,
 } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -19,6 +22,7 @@ import { ExportModal } from "@/components/ExportModal";
 import { HarnessBuilder } from "@/components/HarnessBuilder";
 import { PartnerStackModal } from "@/components/PartnerStackModal";
 import { RunLane, type LiveEventDoc, type LiveRunDoc } from "@/components/RunLane";
+import { SideBySideUiPreview } from "@/components/SideBySideUiPreview";
 import {
   computeHarnessDiff,
   createBaselineHarness,
@@ -71,6 +75,7 @@ export function HarnessLabApp() {
     useState<Id<"experiments"> | null>(null);
   const [launching, setLaunching] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [showToolComparison, setShowToolComparison] = useState(true);
   const [showBuilder, setShowBuilder] = useState(true);
   const [showPartners, setShowPartners] = useState(false);
   const [exportBundle, setExportBundle] = useState<{
@@ -406,23 +411,83 @@ export function HarnessLabApp() {
           </div>
         )}
 
-        {/* HERO: Side-by-Side Live Race Arena */}
-        <div className="arena-grid">
-          <RunLane
-            role="baseline"
-            run={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
-            events={(liveState?.baselineEvents as LiveEventDoc[]) ?? []}
-            placeholderTitle={`${baseline.name} v${baseline.version}`}
-            placeholderModules={baseline.enabledModules}
-          />
-          <RunLane
-            role="challenger"
-            run={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
-            events={(liveState?.challengerEvents as LiveEventDoc[]) ?? []}
-            placeholderTitle={`${challenger.name} v${challenger.version}`}
-            placeholderModules={challenger.enabledModules}
-          />
-        </div>
+        {/* TOP EXPANDABLE SECTION: Live Tool Calls, Metrics & Event Stream Comparison */}
+        <section className="panel-card" style={{ padding: 14 }}>
+          <button
+            type="button"
+            onClick={() => setShowToolComparison((v) => !v)}
+            style={{
+              width: "100%",
+              background: "transparent",
+              border: "none",
+              color: "var(--text-primary)",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              cursor: "pointer",
+              padding: 0,
+              textAlign: "left",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {showToolComparison ? (
+                <ChevronDown size={16} color="var(--accent-cyan)" />
+              ) : (
+                <ChevronRight size={16} color="var(--accent-cyan)" />
+              )}
+              <Terminal size={15} color="var(--accent-cyan)" />
+              <h2 style={{ margin: 0, fontSize: 15 }}>
+                Tool Calls &amp; Live Trace Comparison
+              </h2>
+              <span className="badge mono">
+                {showToolComparison ? "Expanded" : "Collapsed"}
+              </span>
+            </div>
+
+            <div className="diff-chips mono" style={{ fontSize: 11.5 }}>
+              <span className="badge">
+                Base: {liveState?.baselineRun?.metrics.toolCalls ?? 0} tools ·{" "}
+                {liveState?.baselineRun?.metrics.estimatedCostUsd != null
+                  ? `$${liveState.baselineRun.metrics.estimatedCostUsd.toFixed(4)}`
+                  : "N/A"}
+              </span>
+              <span className="badge badge-cyan">
+                Chal: {liveState?.challengerRun?.metrics.toolCalls ?? 0} tools ·{" "}
+                {liveState?.challengerRun?.metrics.estimatedCostUsd != null
+                  ? `$${liveState.challengerRun.metrics.estimatedCostUsd.toFixed(4)}`
+                  : "N/A"}
+              </span>
+            </div>
+          </button>
+
+          {showToolComparison && (
+            <div className="arena-grid" style={{ marginTop: 12 }}>
+              <RunLane
+                role="baseline"
+                run={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
+                events={(liveState?.baselineEvents as LiveEventDoc[]) ?? []}
+                placeholderTitle={`${baseline.name} v${baseline.version}`}
+                placeholderModules={baseline.enabledModules}
+              />
+              <RunLane
+                role="challenger"
+                run={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
+                events={(liveState?.challengerEvents as LiveEventDoc[]) ?? []}
+                placeholderTitle={`${challenger.name} v${challenger.version}`}
+                placeholderModules={challenger.enabledModules}
+              />
+            </div>
+          )}
+        </section>
+
+        {/* SIDE-BY-SIDE LIVE UI COMPARISON */}
+        <SideBySideUiPreview
+          taskSlug={liveState?.experiment.taskSlug ?? selectedTaskSlug}
+          baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
+          challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
+        />
 
         {/* Visual Harness Builder */}
         {showBuilder && (

@@ -175,6 +175,7 @@ export default defineSchema({
     evaluation: v.optional(evaluationValidator),
     changedFiles: v.array(v.string()),
     diffPreview: v.optional(v.string()),
+    uiSnapshotJson: v.optional(v.string()),
     errorMessage: v.optional(v.string()),
     startedAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),

@@ -47,6 +47,8 @@ export interface PiRunOptions {
   memoryNamespace?: string;
   signal?: AbortSignal;
   onEvent: (event: PiRunEventPayload) => void | Promise<void>;
+  onMetricsUpdate?: (metrics: RunMetrics) => void | Promise<void>;
+  onFileChanged?: (relativePath: string) => void | Promise<void>;
   onMemoryOp?: (op: {
     namespace: string;
     operation: "write" | "search";
@@ -161,6 +163,7 @@ function resolveModelAndStream(harness: HarnessConfig): {
 function buildCoreTools(
   sandbox: SandboxSession,
   emit: (event: PiRunEventPayload) => void,
+  onFileChanged?: (relativePath: string) => void,
 ): AgentTool<any, any>[] {
   const readParams = obj({
     path: str({ description: "Workspace-relative file path to read." }),
@@ -202,6 +205,7 @@ function buildCoreTools(
     parameters: writeParams,
     async execute(_id, params) {
       await sandbox.writeFile(params.path, params.content);
+      onFileChanged?.(params.path);
       emit({
         kind: "file_change",
         title: `write ${params.path}`,
@@ -222,6 +226,7 @@ function buildCoreTools(
     parameters: editParams,
     async execute(_id, params) {
       const res = await sandbox.editFile(params.path, params.oldText, params.newText);
+      onFileChanged?.(params.path);
       emit({
         kind: "file_change",
         title: `edit ${params.path}`,
@@ -616,11 +621,34 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     void Promise.resolve(options.onEvent(payload)).catch(() => {});
   };
 
+  const safeFileChanged = (relPath: string) => {
+    if (options.onFileChanged) {
+      void Promise.resolve(options.onFileChanged(relPath)).catch(() => {});
+    }
+  };
+
+  const snapshotMetrics = (): RunMetrics => ({
+    elapsedMs: Date.now() - startedAt,
+    modelCalls,
+    toolCalls,
+    inputTokens,
+    outputTokens,
+    cachedTokens,
+    reasoningTokens,
+    estimatedCostUsd,
+  });
+
+  const emitMetrics = () => {
+    if (options.onMetricsUpdate) {
+      void Promise.resolve(options.onMetricsUpdate(snapshotMetrics())).catch(() => {});
+    }
+  };
+
   const { model, streamFn } =
     options.testOverride ?? resolveModelAndStream(options.harness);
 
   const tools: AgentTool<any, any>[] = [
-    ...buildCoreTools(options.sandbox, safeEmit),
+    ...buildCoreTools(options.sandbox, safeEmit, safeFileChanged),
     ...buildOptionalModuleTools({
       enabledModules,
       sandbox: options.sandbox,
@@ -680,6 +708,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
         };
       }
       toolCalls += 1;
+      emitMetrics();
       safeEmit({
         kind: "tool_start",
         title: `call ${toolCall.name}`,
@@ -689,6 +718,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
       return undefined;
     },
     afterToolCall: async ({ toolCall, isError }) => {
+      emitMetrics();
       safeEmit({
         kind: "tool_end",
         title: `${toolCall.name} ${isError ? "failed" : "ok"}`,
@@ -722,8 +752,16 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
       modelCalls += 1;
       const usage = event.message.usage;
       if (usage) {
-        if (typeof usage.input === "number") {
-          inputTokens = (inputTokens ?? 0) + usage.input;
+        const turnInput =
+          (typeof usage.input === "number" ? usage.input : 0) +
+          (typeof usage.cacheRead === "number" ? usage.cacheRead : 0) +
+          (typeof usage.cacheWrite === "number" ? usage.cacheWrite : 0);
+        if (
+          typeof usage.input === "number" ||
+          typeof usage.cacheRead === "number" ||
+          typeof usage.cacheWrite === "number"
+        ) {
+          inputTokens = (inputTokens ?? 0) + turnInput;
         }
         if (typeof usage.output === "number") {
           outputTokens = (outputTokens ?? 0) + usage.output;
@@ -737,6 +775,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
           );
         }
       }
+      emitMetrics();
       const textBlocks = event.message.content
         .filter((b): b is { type: "text"; text: string } => b.type === "text")
         .map((b) => b.text)

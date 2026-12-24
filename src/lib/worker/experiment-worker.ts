@@ -263,12 +263,47 @@ async function executeSingleAgentRun(params: {
       params.sourceWorkspaceDir,
     );
 
+    const captureUiSnapshot = async (): Promise<string | undefined> => {
+      if (!sandbox) return undefined;
+      if (params.taskSlug !== "react-kanban-bugfix") return undefined;
+      try {
+        const [boardJs, stylesCss] = await Promise.all([
+          sandbox.readFile("board.mjs").catch(() => ""),
+          sandbox.readFile("styles.css").catch(() => ""),
+        ]);
+        return JSON.stringify({
+          taskSlug: params.taskSlug,
+          updatedAt: Date.now(),
+          files: { "board.mjs": boardJs, "styles.css": stylesCss },
+        });
+      } catch {
+        return undefined;
+      }
+    };
+
+    const initialUiSnapshot = await captureUiSnapshot();
+
     await convex.mutation(api.experiments.updateRunState, {
       runId,
       status: "running",
       sandboxId: sandbox.id,
       previewUrl: sandbox.previewUrl,
+      uiSnapshotJson: initialUiSnapshot,
     });
+
+    let lastMetricsPush = 0;
+    const pushLiveMetrics = async (metrics: RunMetrics) => {
+      const now = Date.now();
+      if (now - lastMetricsPush < 250) return;
+      lastMetricsPush = now;
+      await convex
+        .mutation(api.experiments.updateRunState, {
+          runId,
+          status: "running",
+          metrics,
+        })
+        .catch(() => {});
+    };
 
     const result = await runPiAgent({
       experimentId,
@@ -279,6 +314,19 @@ async function executeSingleAgentRun(params: {
       memoryNamespace: `exp:${experimentId}:${role}`,
       signal: params.signal,
       onEvent: pushEvent,
+      onMetricsUpdate: pushLiveMetrics,
+      onFileChanged: async () => {
+        const snap = await captureUiSnapshot();
+        if (snap) {
+          await convex
+            .mutation(api.experiments.updateRunState, {
+              runId,
+              status: "running",
+              uiSnapshotJson: snap,
+            })
+            .catch(() => {});
+        }
+      },
       onMemoryOp: async (op) => {
         await convex
           .mutation(api.experiments.recordMemorySnapshot, {
@@ -317,9 +365,10 @@ async function executeSingleAgentRun(params: {
       detail: "Exporting workspace outside sandbox and running deterministic verification checks.",
     });
 
-    const [diffSummary, evaluation] = await Promise.all([
+    const [diffSummary, evaluation, finalUiSnapshot] = await Promise.all([
       sandbox.getDiffSummary(),
       runIndependentGrader(task, sandbox),
+      captureUiSnapshot(),
     ]);
 
     await pushEvent({
@@ -340,6 +389,7 @@ async function executeSingleAgentRun(params: {
       evaluation,
       changedFiles: diffSummary.changedFiles,
       diffPreview: diffSummary.unifiedDiff,
+      uiSnapshotJson: finalUiSnapshot,
       errorMessage: result.errorMessage,
       completedAt: Date.now(),
     });

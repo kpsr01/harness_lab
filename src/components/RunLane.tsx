@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   XCircle,
@@ -25,6 +25,8 @@ export interface LiveRunDoc {
   sandboxId?: string;
   previewUrl?: string;
   status: string;
+  startedAt?: number;
+  completedAt?: number;
   metrics: {
     elapsedMs: number;
     modelCalls: number;
@@ -53,6 +55,7 @@ export interface LiveRunDoc {
   };
   changedFiles: string[];
   diffPreview?: string;
+  uiSnapshotJson?: string;
   errorMessage?: string;
 }
 
@@ -68,12 +71,21 @@ export interface LiveEventDoc {
 
 function formatDuration(ms: number): string {
   if (!ms) return "—";
-  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(2)}s`;
+  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
-function formatTokens(input: number | null, output: number | null): string {
+function formatTokens(
+  input: number | null,
+  output: number | null,
+  cached: number | null,
+): string {
   if (input === null && output === null) return "N/A";
-  return `${(input ?? 0).toLocaleString()} / ${(output ?? 0).toLocaleString()}`;
+  const inStr = (input ?? 0).toLocaleString();
+  const outStr = (output ?? 0).toLocaleString();
+  if (cached && cached > 0) {
+    return `${inStr} / ${outStr} (${Math.round(cached / 1000)}k cache)`;
+  }
+  return `${inStr} / ${outStr}`;
 }
 
 function formatCost(cost: number | null): string {
@@ -126,8 +138,25 @@ export function RunLane({
   placeholderModules: string[];
 }) {
   const [tab, setTab] = useState<"stream" | "eval" | "diff">("stream");
+  const [nowTs, setNowTs] = useState<number>(() => Date.now());
   const isChallenger = role === "challenger";
   const evalData = run?.evaluation;
+
+  const isActive =
+    run?.status === "provisioning" ||
+    run?.status === "running" ||
+    run?.status === "grading";
+
+  useEffect(() => {
+    if (!isActive || !run?.startedAt) return;
+    const id = setInterval(() => setNowTs(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [isActive, run?.startedAt]);
+
+  const liveElapsedMs =
+    isActive && run?.startedAt
+      ? Math.max(run.metrics.elapsedMs, nowTs - run.startedAt)
+      : run?.metrics.elapsedMs ?? 0;
 
   return (
     <section className={`lane-card ${isChallenger ? "challenger" : ""}`}>
@@ -187,7 +216,7 @@ export function RunLane({
         <div className="metric-cell">
           <div className="metric-label">Elapsed</div>
           <div className="metric-value mono">
-            {run ? formatDuration(run.metrics.elapsedMs) : "—"}
+            {run ? formatDuration(liveElapsedMs) : "—"}
           </div>
         </div>
         <div className="metric-cell">
@@ -198,9 +227,13 @@ export function RunLane({
         </div>
         <div className="metric-cell">
           <div className="metric-label">Tokens (in/out)</div>
-          <div className="metric-value mono" style={{ fontSize: 12 }}>
+          <div className="metric-value mono" style={{ fontSize: 11.5 }}>
             {run
-              ? formatTokens(run.metrics.inputTokens, run.metrics.outputTokens)
+              ? formatTokens(
+                  run.metrics.inputTokens,
+                  run.metrics.outputTokens,
+                  run.metrics.cachedTokens,
+                )
               : "—"}
           </div>
         </div>

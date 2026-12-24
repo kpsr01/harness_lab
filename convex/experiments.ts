@@ -282,6 +282,7 @@ export const updateRunState = mutation({
     evaluation: v.optional(evaluationArg),
     changedFiles: v.optional(v.array(v.string())),
     diffPreview: v.optional(v.string()),
+    uiSnapshotJson: v.optional(v.string()),
     errorMessage: v.optional(v.string()),
     startedAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),
@@ -295,6 +296,7 @@ export const updateRunState = mutation({
     if (args.evaluation !== undefined) patch.evaluation = args.evaluation;
     if (args.changedFiles !== undefined) patch.changedFiles = args.changedFiles;
     if (args.diffPreview !== undefined) patch.diffPreview = args.diffPreview;
+    if (args.uiSnapshotJson !== undefined) patch.uiSnapshotJson = args.uiSnapshotJson;
     if (args.errorMessage !== undefined) patch.errorMessage = args.errorMessage;
     if (args.startedAt !== undefined) patch.startedAt = args.startedAt;
     if (args.completedAt !== undefined) patch.completedAt = args.completedAt;
