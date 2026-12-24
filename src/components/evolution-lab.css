@@ -33,3 +33,13 @@
 .evo-guest>header{display:flex;align-items:center;justify-content:space-between}.evo-guest h2{font-size:26px;margin:5px 0 14px;letter-spacing:-.04em}.evo-guest-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.evo-guest-steps article{padding:14px;border:1px solid #bdcdbb;border-radius:6px;background:#f5f6ef;position:relative}.evo-guest-steps article>span{position:absolute;top:14px;right:14px;font:12px monospace;color:var(--lab-muted)}.evo-guest-steps svg{color:var(--lab-green)}.evo-guest-steps h3{font-size:15px;margin:8px 0 5px}.evo-guest-steps p,.evo-guest footer p{font-size:12px;line-height:1.5;margin:4px 0;color:var(--lab-muted)}.evo-guest footer{display:flex;gap:10px;justify-content:space-between;align-items:center;padding-top:14px}.evo-guest footer strong{font-size:13px}@media(max-width:760px){.evo-guest-steps{grid-template-columns:1fr}.evo-guest footer{flex-wrap:wrap}.evo-guest footer button{width:100%}}
 
 .evo-metric-caption{font-size:10px;margin:0 0 5px;text-align:right;color:var(--lab-muted)}
+
+/* Match the compact comparison workspace. */
+.evo-shell{padding:clamp(20px,4vw,48px) clamp(16px,4vw,52px) 24px;background:#f3f3ed}
+.evo-wrap{max-width:1100px}
+.demo-evo-head{display:block;margin:0 0 20px;padding:0}
+.demo-evo-head h1{font-size:clamp(34px,4.5vw,60px);margin:8px 0;line-height:1.02}
+.demo-evo-head h1 br{display:none}.demo-evo-head h1 em{margin-left:.24em}.demo-evo-head p{margin:0;font-size:15px;max-width:720px}
+.evo-config-grid{gap:14px}.evo-card{background:#fffefa;border-radius:13px;padding:18px}.evo-section-head{margin-bottom:12px}.evo-section-head h2{font-size:21px;margin:0}
+.evo-form{gap:10px}.evo-module-list{gap:6px;max-height:270px}.evo-module{padding:9px}.evo-card .evo-inline{margin-top:8px}.evo-budget .evo-footnote{margin:9px 0}.evo-budget .evo-launch{margin-top:9px}.evo-authorization{padding:9px;font-size:12px}
+@media(max-width:760px){.demo-evo-head h1{font-size:36px}.evo-card{padding:15px}.evo-budget-form{grid-template-columns:1fr 1fr}.demo-evo-head h1 em{margin-left:0}.demo-evo-head h1 br{display:block}}
