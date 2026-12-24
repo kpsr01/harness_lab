@@ -27,6 +27,8 @@ export async function inspectUrlWithAnchorBrowser(params: {
   task: string;
   viewportWidth?: number;
   viewportHeight?: number;
+  /** Browser-only JavaScript body for the disposable app preview. */
+  code?: string;
 }): Promise<BrowserInspectionResult> {
   const apiKey =
     process.env.ANCHORBROWSER_API_KEY?.trim() || process.env.ANCHOR_API_KEY?.trim();
@@ -43,6 +45,12 @@ export async function inspectUrlWithAnchorBrowser(params: {
   const url = new URL(params.url);
   if (url.protocol !== "https:" || url.username || url.password) {
     throw new Error("Anchor Browser requires a public HTTPS preview URL.");
+  }
+
+  const codeMode = params.code !== undefined;
+  if (codeMode && (!/^\/api\/preview\/[a-zA-Z0-9]+$/.test(url.pathname) ||
+      !params.code?.trim() || params.code.length > 4000)) {
+    throw new Error("DOM code mode requires this run's preview and a JavaScript body of 1–4000 characters.");
   }
 
   async function request<T>(endpoint: string, init: RequestInit, timeout = 25_000): Promise<T> {
@@ -97,10 +105,15 @@ export async function inspectUrlWithAnchorBrowser(params: {
     }, targetSession);
     const errors: string[] = [];
     let status: number | undefined;
+    let previewCsp = "";
     browser.subscribe(event => {
       if (event.sessionId !== targetSession) return;
       if (event.method === "Network.responseReceived" && event.params?.type === "Document" &&
-          event.params?.response?.url === url.href) status = event.params.response.status;
+          event.params?.response?.url === url.href) {
+        status = event.params.response.status;
+        const headers = event.params.response.headers ?? {};
+        previewCsp = String(Object.entries(headers).find(([name]) => name.toLowerCase() === "content-security-policy")?.[1] ?? "");
+      }
       if (errors.length < 12 && event.method === "Runtime.exceptionThrown") errors.push("Page script error");
       if (errors.length < 12 && event.method === "Runtime.consoleAPICalled" && event.params?.type === "error") errors.push("Console error");
     });
@@ -118,6 +131,27 @@ export async function inspectUrlWithAnchorBrowser(params: {
       await new Promise(resolve => setTimeout(resolve, 200));
     }
     if (!ready || status === undefined || status < 200 || status >= 300) throw new Error("Preview navigation unsuccessful");
+    if (codeMode) {
+      // Restrict generated JavaScript to the fresh, CSP-sandboxed task preview.
+      // The program runs inside remote Chromium, never in the Node worker or
+      // with the Anchor credentials. Block all subsequent page network requests.
+      if (!previewCsp.includes("sandbox allow-scripts") || !previewCsp.includes("connect-src 'none'")) {
+        throw new Error("Preview does not have the required isolation policy");
+      }
+      await browser.call("Network.setBlockedURLs", {urls:["*"]}, targetSession);
+      const executed = await browser.call<{result?: {value?: string}; exceptionDetails?: unknown}>("Runtime.evaluate", {
+        expression: `(async () => { const output = await (async () => {\n${params.code}\n})(); return JSON.stringify(output ?? null).slice(0, 12000); })()`,
+        returnByValue:true, awaitPromise:true, timeout:8000,
+      }, targetSession, 10_000);
+      if (executed.exceptionDetails || typeof executed.result?.value !== "string") {
+        throw new Error("DOM code did not return a JSON result");
+      }
+      let output = executed.result.value;
+      for (const value of url.searchParams.values()) {
+        if (value) output = output.split(value).join("[REDACTED]");
+      }
+      return {url:url.origin + url.pathname,summary:output};
+    }
     const evaluated = await browser.call<{result?: {value?: {interactiveElements: unknown[]}}; exceptionDetails?: unknown}>("Runtime.evaluate", {
       expression: `(() => {
         const describe = (element) => {

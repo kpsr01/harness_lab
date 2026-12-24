@@ -23,7 +23,7 @@ describe("Executable module parameters", () => {
     expect(validated.moduleOptions.goal_mode.maxFollowUps).toBe(0);
     expect(validated.moduleOptions.context_compaction).toEqual({ keepRecentTurns: 2, maxToolResultChars: 900 });
     expect(validated.moduleOptions.firecrawl_docs).toEqual({ searchLimit: 1, maxChars: 12000 });
-    expect(validated.moduleOptions.anchor_browser).toEqual({ viewportWidth: 390, viewportHeight: 844 });
+    expect(validated.moduleOptions.anchor_browser).toEqual({ viewportWidth: 390, viewportHeight: 844, inspectionMode: 0 });
     expect(validateExportConfig(validated).moduleOptions).toEqual(validated.moduleOptions);
     expect(moduleOptionNumber(validated, "supermemory", "topK")).toBe(2);
     expect(capRequestedResults(100, 2)).toBe(2);
