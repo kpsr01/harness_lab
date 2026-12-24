@@ -1,0 +1,46 @@
+# Dependencies
+/node_modules
+
+# Next.js
+/.next/
+/out/
+/build/
+next-env.d.ts
+*.tsbuildinfo
+
+# Convex local state
+/.convex/
+
+# Environment variables (never commit real secrets)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Logs and OS files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.DS_Store
+
+# Deployment metadata
+/.vercel/
+
+# Linux home directory files (preserve local environment outside Git)
+/.android/
+/.bash_history
+/.bash_logout
+/.bashrc
+/.cache/
+/.config/
+/.gemini/
+/.gitconfig
+/.gradle/
+/.local/
+/.npm/
+/.pnpm-store/
+/.profile
+/.ssh/
+/upload/

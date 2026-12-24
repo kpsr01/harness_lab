@@ -1,0 +1,38 @@
+{
+  "name": "build-break-week2",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "dev:convex": "convex dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@composio/core": "^0.36.0",
+    "@daytonaio/sdk": "^0.244.0",
+    "@earendil-works/pi-agent-core": "^1.11.0",
+    "@earendil-works/pi-ai": "^1.11.0",
+    "@earendil-works/pi-schema": "^1.11.0",
+    "@mastra/core": "^1.91.0",
+    "@mendable/firecrawl-js": "^4.61.0",
+    "@sentry/nextjs": "^11.29.0",
+    "anchorbrowser": "^1.0.0",
+    "convex": "^1.52.0",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "supermemory": "^5.1.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

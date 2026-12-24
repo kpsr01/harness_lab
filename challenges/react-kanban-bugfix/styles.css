@@ -1,0 +1,40 @@
+/* Kanban Board Styles — contains visible badge clipping & active state bugs */
+.board-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+}
+
+.filter-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* BUG: max-width: 48px clips "Critical" and "Medium" labels */
+.filter-pill {
+  max-width: 48px;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #334155;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+/* BUG: active filter pill is visually indistinguishable from inactive */
+.filter-pill.active {
+  background: transparent;
+  color: #94a3b8;
+}
+
+.columns-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding: 16px;
+}
