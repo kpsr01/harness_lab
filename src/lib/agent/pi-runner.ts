@@ -123,12 +123,12 @@ function buildEffectiveSystemPrompt(
   }
   if (enabled.has("anchor_browser") && moduleOptionNumber(harness,"anchor_browser","inspectionMode") === 1) {
     parts.push(livePreviewUrl
-      ? "Module active (Anchor DOM Code Mode): Use browser_code to run a JavaScript function body in this run's live preview. Use document.querySelectorAll, getComputedStyle, loops and filtering; return a concise JSON-serializable value. The preview refreshes after edits. Do not access external URLs or APIs."
+      ? "Module active (Anchor DOM Code Mode): Use browser_code to run a JavaScript function body in this run's live preview. Use document.querySelectorAll, getComputedStyle, loops, filtering, and safe interaction with this disposable local preview (e.g. click a filter and measure the resulting DOM); return a concise JSON-serializable value. The preview refreshes after edits. Do not access external URLs or APIs."
       : "Anchor DOM Code Mode requires a live preview; it cannot run for this task.");
   } else if (enabled.has("anchor_browser")) {
     parts.push(
       livePreviewUrl
-        ? `Module active (Anchor Browser Live Inspector): A live rendered preview of your workspace is hosted at ${livePreviewUrl} (it updates automatically after each file edit). Use \`browser_inspect\` with this URL to inspect computed CSS, visual clipping, active states, and interactive DOM behavior in headless Chromium.`
+        ? `Module active (Anchor Browser Live Inspector): A live rendered preview of your workspace is hosted at ${livePreviewUrl} (it updates automatically after each file edit). Use \`browser_inspect\` with this URL to inspect the standard computed CSS and DOM snapshot in headless Chromium.`
         : "Module active (Anchor Browser Live Inspector): Use `browser_inspect` to inspect live preview URLs in headless Chromium for DOM, computed CSS, and console errors.",
     );
   }
@@ -753,7 +753,7 @@ function buildOptionalModuleTools(options: {
             viewportWidth:moduleOptionNumber(harness,"anchor_browser","viewportWidth"),
             viewportHeight:moduleOptionNumber(harness,"anchor_browser","viewportHeight"),
           }));
-          emit({kind:"browser",title:`Anchor Browser: ${result.url}`,detail:result.summary.slice(0,1000),toolName:"browser_code"});
+          emit({kind:"browser",title:`Anchor Browser: ${result.url}`,detail:`Returned ${result.summary.length} characters · ${result.summary.slice(0,950)}`,toolName:"browser_code"});
           return {content:[{type:"text",text:result.summary}],details:result};
         } catch (err) {
           const msg=err instanceof Error ? err.message : String(err);
@@ -777,7 +777,7 @@ function buildOptionalModuleTools(options: {
       name: "browser_inspect",
       label: "Anchor Browser Inspect",
       description:
-        "Open a live URL in remote headless Chromium via Anchor Browser and inspect DOM, computed CSS, and interactive behavior.",
+        "Open a live URL in remote headless Chromium via Anchor Browser and return a standard DOM and computed CSS snapshot.",
       parameters: browserParams,
       async execute(_id, params) {
         const targetUrl = params.url?.trim() || livePreviewUrl;
@@ -806,7 +806,7 @@ function buildOptionalModuleTools(options: {
           emit({
             kind: "browser",
             title: `Anchor Browser: ${result.url}`,
-            detail: result.summary.slice(0, 1000),
+            detail: `Returned ${result.summary.length} characters · ${result.summary.slice(0,950)}`,
             toolName: "browser_inspect",
           });
           return {

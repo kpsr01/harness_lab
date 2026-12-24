@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Signal | Incident desk</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e6edf7;font:14px system-ui,sans-serif}main{max-width:1100px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:27px;margin:0}.eyebrow{color:#8fa9c7;font-size:11px;letter-spacing:.12em;text-transform:uppercase}.status{background:#123c34;color:#9af5cc;padding:6px 10px;border-radius:20px;white-space:nowrap}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:20px 0}.stat,.incident{border:1px solid #29374b;background:#142033;border-radius:12px;padding:13px}.stat b{display:block;font-size:25px}.toolbar{display:flex;align-items:center;gap:8px;margin:18px 0}.toolbar button,.incident button,#close{font:inherit;color:#d5e3f7;background:#243449;border:1px solid #40516a;border-radius:7px;padding:8px 12px;cursor:pointer}.toolbar button[aria-pressed=true]{background:#243449;color:#d5e3f7}.toolbar .summary{margin-left:auto;color:#9fb4d0;white-space:nowrap}.grid{display:grid;grid-template-columns:repeat(2,minmax(340px,1fr));gap:10px}.incident{display:grid;gap:10px;min-width:0}.incident h2{font-size:15px;margin:0}.incident small{color:#adbed5}.row{display:flex;justify-content:space-between;gap:8px;align-items:center}.badge{border-radius:6px;padding:4px 7px;background:#402d2c;color:#ffbaaa;font-size:11px;white-space:nowrap}.ref{font-family:monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#99aeca}dialog{width:520px;border:1px solid #40516a;border-radius:12px;background:#142033;color:#e6edf7;padding:20px}dialog::backdrop{background:#0009}dialog .ref{white-space:nowrap;overflow:visible}dialog p{line-height:1.5}button:focus-visible{outline:2px solid #8ef0bf;outline-offset:2px}
+</style></head><body><main>
+<header><div><div class="eyebrow">Operations / Signal</div><h1>Incident desk</h1></div><div class="status">● Live monitor</div></header>
+<div class="stats"><div class="stat">Open<b id="open-count">—</b></div><div class="stat">Critical<b id="critical-count">—</b></div><div class="stat">Resolved<b id="resolved-count">—</b></div></div>
+<div class="toolbar" aria-label="Incident filters"><button data-filter="all" aria-pressed="true">All open</button><button data-filter="critical" aria-pressed="false">Critical</button><button data-filter="warning" aria-pressed="false">Warning</button><button data-filter="resolved" aria-pressed="false">Resolved</button><span class="summary" id="summary" aria-live="polite"></span></div>
+<section class="grid" aria-label="Incidents" id="incidents"></section>
+<dialog id="detail"><div class="row"><div class="eyebrow">Incident detail</div><button id="close">Close</button></div><h2 id="detail-title"></h2><p id="detail-ref" class="ref"></p><p id="detail-note"></p></dialog>
+</main><script>
+const teams=['Payments','Search','Identity','Queue','Analytics','Catalog','Delivery','Billing'];
+const issues=['Latency spike','Retry storm','Cache miss rate','Elevated 5xx','Worker backlog','Slow queries'];
+const records=Array.from({length:32},(_,i)=>({id:'SIG-'+(100+i),title:teams[i%teams.length]+' · '+issues[i%issues.length],severity:i%4===0?'critical':'warning',resolved:i%5===0,reference:'trace-prod-region-ap-south-1-service-'+teams[i%teams.length].toLowerCase()+'-incident-'+(100+i)+'-e4c39fe0e826b904',note:'Review the incident timeline and confirm the service recovery before closing.'}));
+let filter='all';
+const buttons=[...document.querySelectorAll('[data-filter]')],grid=document.querySelector('#incidents'),dialog=document.querySelector('#detail');
+document.querySelector('#open-count').textContent=records.filter(r=>!r.resolved).length;
+document.querySelector('#critical-count').textContent=records.filter(r=>!r.resolved&&r.severity==='critical').length;
+document.querySelector('#resolved-count').textContent=records.filter(r=>r.resolved).length;
+function visible(){if(filter==='resolved')return records.filter(r=>r.resolved);if(filter==='all')return records.filter(r=>!r.resolved);return records.filter(r=>r.severity===filter)}
+function render(){
+const list=visible();document.querySelector('#summary').textContent=list.length+' incidents';
+grid.innerHTML=list.map(r=>`<article class="incident" data-id="${r.id}" data-severity="${r.severity}" data-resolved="${r.resolved}"><div class="row"><small>${r.id}</small><span class="badge">${r.resolved?'resolved':r.severity}</span></div><h2>${r.title}</h2><div class="ref">${r.reference}</div><button data-detail="${r.id}">Inspect</button></article>`).join('');
+}
+buttons.forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;render()}));
+grid.addEventListener('click',e=>{const btn=e.target.closest('[data-detail]');if(!btn)return;const record=records.find(r=>r.id===btn.dataset.detail);document.querySelector('#detail-title').textContent=record.title;document.querySelector('#detail-ref').textContent=record.reference;document.querySelector('#detail-note').textContent=record.note;dialog.showModal()});
+document.querySelector('#close').addEventListener('click',()=>dialog.close());render();
+</script></body></html>

@@ -18,15 +18,15 @@ export function SponsorLabProof({recent,partners,launching,onLoad,onReplay}:{rec
   const lab=SPONSOR_LABS.find(l=>l.id===selected)!;
   const record=recent.find(r=>r._id===lab.record&&r.runMode==="live"&&r.status==="completed");
   const ready=partners.some(p=>p.id===lab.partner&&p.configured)&&partners.some(p=>p.id==="daytona"&&p.configured);
-  const metric=lab.metric==="time"?fmtTime:fmtScore;
+  const metric=fmtScore;
   const hasRecord=!!record&&hasCompleteGrade(record.baselineRun?.evaluation)&&hasCompleteGrade(record.challengerRun?.evaluation);
-  return <section className="sponsor-proof" aria-label="Sponsor labs">
-    <div className="sponsor-proof-kicker"><span><i/> REAL SPONSOR LABS</span><span>01 VARIABLE</span></div>
+  return <section className="sponsor-proof" aria-label="Example experiments">
+    <div className="sponsor-proof-kicker"><span><i/> TRY AN EXPERIMENT</span><span>01 VARIABLE</span></div>
     <div className="sponsor-tabs" role="group" aria-label="Choose capability">{SPONSOR_LABS.map(l=>{const Icon=ICONS[l.id];return <button key={l.id} aria-pressed={selected===l.id} onClick={()=>setSelected(l.id)} disabled={launching}><Icon size={14}/><span>{l.id==="browser"?"Anchor":l.name}</span></button>})}</div>
     <strong className="sponsor-question">{lab.title}</strong>
     <div className="sponsor-metrics"><div><small>{lab.control}</small><b>{metric(record?.baselineRun)}</b></div><ArrowRight size={17}/><div><small>{lab.variant}</small><b>{metric(record?.challengerRun)}</b></div></div>
-    <div className="sponsor-hint">{hasRecord?lab.metric==="time"?`Equal correctness · ${fmtScore(record?.baselineRun)} each`:"Independent checks passed":lab.hint}<span> · recorded run</span></div>
-    <div className="sponsor-actions"><button type="button" className="sponsor-load" disabled={!ready||launching} onClick={()=>onLoad(lab.id)}>Load lab <ArrowRight size={14}/></button><button type="button" disabled={launching} className="sponsor-replay" onClick={()=>onReplay(lab.record)}><Play size={13}/> Replay <ArrowUpRight size={12}/></button></div>
+    <div className="sponsor-hint">{hasRecord?(lab.id==="browser"?`Independent checks · ${fmtTime(record?.baselineRun)} → ${fmtTime(record?.challengerRun)}`:"Independent checks passed"):lab.hint}{hasRecord&&<span> · recorded run</span>}</div>
+    <div className="sponsor-actions"><button type="button" className="sponsor-load" disabled={!ready||launching} onClick={()=>onLoad(lab.id)}>Try this <ArrowRight size={14}/></button><button type="button" disabled={launching||!hasRecord} className="sponsor-replay" onClick={()=>onReplay(lab.record)}><Play size={13}/> Replay <ArrowUpRight size={12}/></button></div>
   </section>
 }
 
@@ -56,6 +56,12 @@ export function SponsorReceipts({baseline,challenger,baselineEvents,challengerEv
   }).filter(s=>s.enabled);
   const passed=rows.filter(s=>s.counts.some(c=>c.ok>0)).length;
   const selected=rows.find(s=>s.id===open);
+  const browserSizes=lanes.map(l=>{
+    const outcomes=l.events.filter(e=>e.kind==="browser"&&eventOutcome(e)?.partner==="anchorbrowser"&&eventOutcome(e)?.ok);
+    const sizes=outcomes.map(e=>/^Returned (\d+) characters · /.exec(e.detail)?.[1]);
+    return outcomes.length&&sizes.every(s=>s!==undefined)?sizes.reduce((sum,s)=>sum+Number(s),0):null;
+  });
+  const browserModePair=baselineEvents.some(e=>e.toolName==="browser_inspect"&&e.kind==="browser")&&challengerEvents.some(e=>e.toolName==="browser_code"&&e.kind==="browser");
   const a=baseline?.evaluation,b=challenger?.evaluation;
   const changes=hasCompleteGrade(a)&&hasCompleteGrade(b)&&a.evaluatorVersion===b.evaluatorVersion
     ? b.checks.filter(c=>c.passed&&!a.checks.find(x=>x.id===c.id)?.passed).map(c=>c.name):[];
@@ -64,6 +70,7 @@ export function SponsorReceipts({baseline,challenger,baselineEvents,challengerEv
     <div className="receipt-grid">{rows.map(s=>{const Icon=s.icon;const ok=s.counts.some(c=>c.ok>0),failed=s.counts.some(c=>c.failed>0);return <button key={s.id} type="button" aria-expanded={open===s.id} className={open===s.id?"receipt selected":"receipt"} onClick={()=>setOpen(open===s.id?null:s.id)}><div><Icon size={15}/><strong>{s.name}</strong>{failed?<XCircle size={14} className="receipt-failed"/>:ok?<CheckCircle2 size={14} className="receipt-ok"/>:<CircleDashed size={14}/>}</div><small>{s.verb}</small><span className="receipt-ab">{s.id==="mastra"?<b>{ok?"Pair complete":"Pair pending"}</b>:<><b>A {s.counts[0].ok}</b><b>B {s.counts[1].ok}</b></>}{failed&&<em>{s.counts[0].failed+s.counts[1].failed} failed</em>}</span></button>})}</div>
     {selected&&<div className="receipt-expanded"><div><b>{selected.name}</b> · {selected.desc}</div>{selected.id==="convex"?<p>These counts are the actual loaded trace events from each persisted Convex lane.</p>:<div className="receipt-evidence-lanes">{selected.counts.map((c,i)=><div key={i}><strong>{i===0?"Baseline":"Challenger"} · {c.ok} successful, {c.failed} failed</strong>{c.events.slice(-3).map(e=><p key={e._id}>{e.title.slice(0,140)}<small>{e.detail.slice(0,150)}</small></p>)}{c.events.length===0&&<p>No observed operation in loaded events.</p>}</div>)}</div>}
     </div>}
+    {browserModePair&&browserSizes.every(s=>s!==null)&&<div className="receipt-checks"><b>Browser output returned to model</b><span>Snapshot: {browserSizes[0]?.toLocaleString()} chars</span><span>Code: {browserSizes[1]?.toLocaleString()} chars</span></div>}
     {changes.length>0&&<div className="receipt-checks"><b>Challenger recovered {changes.length} check{changes.length===1?"":"s"}</b>{changes.slice(0,4).map(n=><span key={n}><CheckCircle2 size={12}/>{n}</span>)}</div>}
     <p className="receipt-note">Worker-recorded operations, not just enabled modules. A = baseline, B = challenger. Click a receipt to inspect evidence.</p>
   </section>

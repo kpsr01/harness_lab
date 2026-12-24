@@ -13,7 +13,7 @@ const execFileAsync = promisify(execFile);
 const MAX_FILES = 256;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_TOTAL_BYTES = 4 * 1024 * 1024;
-const BROWSER_TASK = "react-kanban-bugfix";
+const BROWSER_TASKS = new Set(["react-kanban-bugfix", "responsive-incident-dashboard"]);
 
 function safeRelative(rel: string): boolean {
   return rel.length > 0 && rel.length <= 512 && !rel.startsWith("/") &&
@@ -92,7 +92,7 @@ export async function runIndependentGrader(
     await fs.mkdir(candidateDir);
     await copyCandidate(sandbox, candidateDir);
     await fs.cp(task.graderDir, graderDir, { recursive: true, dereference: false, errorOnExist: true });
-    const browserRequired = task.slug === BROWSER_TASK;
+    const browserRequired = BROWSER_TASKS.has(task.slug);
     if (sandbox.backend === "local-isolated") {
       // Unit tests and trusted offline development only. This is NOT a sandbox.
       if (process.env.NODE_ENV === "production" || (process.env.NODE_ENV !== "test" && process.env.HARNESS_LAB_ALLOW_LOCAL !== "1")) {

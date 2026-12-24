@@ -28,6 +28,7 @@ function computeDirectoryHash(dirPath: string): string {
 export function getSeededTasks(): TaskManifest[] {
   const root = process.cwd();
   const kanbanDir = path.join(root, "challenges", "react-kanban-bugfix");
+  const incidentDir = path.join(root, "challenges", "responsive-incident-dashboard");
   const firecrawlDir = path.join(root, "challenges", "firecrawl-buildbreak-spec");
   const memoryDir = path.join(root, "challenges", "react-kanban-memory-followup");
 
@@ -58,6 +59,21 @@ export function getSeededTasks(): TaskManifest[] {
       snapshotHash: computeDirectoryHash(kanbanDir),
       evaluatorVersion: "kanban-grader@2.0.0",
       recommendedModules: ["plan_mode", "goal_mode", "parallel_tools", "anchor_browser"],
+      defaultMemoryMode: "cold",
+    },
+    {
+      slug: "responsive-incident-dashboard",
+      title: "Responsive Incident Desk",
+      category: "react-ui-bugfix",
+      difficulty: "advanced",
+      description: "Fix a real rendered incident dashboard across mobile and desktop, including filter state, counts and a detail dialog. Independent Chromium checks exercise multiple UI states.",
+      instructions: "Repair the incident dashboard in index.html according to README.md. Preserve its data and UI. Inspect live Chromium when available, exercise the filters and dialog, and verify the responsive layout before concluding.",
+      workspaceDir: incidentDir,
+      graderDir: path.join(root, "graders", "responsive-incident-dashboard"),
+      baseCommit: "incident-dashboard-v1",
+      snapshotHash: computeDirectoryHash(incidentDir),
+      evaluatorVersion: "incident-dashboard-grader@1.0.0",
+      recommendedModules: ["anchor_browser"],
       defaultMemoryMode: "cold",
     },
     {
