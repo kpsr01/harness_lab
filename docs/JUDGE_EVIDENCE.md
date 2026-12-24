@@ -63,7 +63,18 @@ The adapter was changed to direct native CDP, using Anchor's ordinary cloud brow
 
 Three actual Anchor Chromium inspections returned HTTP 200 and DOM/CSS from the rendered Kanban. Equal independent correctness; the extra module increased latency and model spend in this single run. The live partner evidence endpoint confirmed Anchor observed (3 successful operations), bringing the verified partner count to six.
 
-## 5. Partner evidence and reproduction
+## 5. Browser mode: normal snapshot vs DOM code
+
+[Production comparison on e46b71a](https://harness-lab-plum.vercel.app/?experiment=j57598h2s5n998kdzf460e6qxd8mq1jy). Both lanes used Anchor Browser with the same Claude Haiku 5.5, frozen Kanban workspace, viewport, budgets and independent evaluator. Only `inspectionMode` changed from 0 (fixed DOM/CSS snapshot) to 1 (model-written JavaScript confined to the isolated preview). Each made two successful remote browser calls.
+
+| Mode | Checks | Time | Est. model cost | Input tokens | Model calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Normal snapshot | 6/6 | 19.052s | $0.002718 | 26,493 | 5 |
+| DOM code mode | 6/6 | 17.865s | $0.002603 | 25,355 | 5 |
+
+Observed elapsed time decreased 6.2%, model cost 4.2%, and input tokens 4.3%; equal independent correctness. This is a single paired observation. The code runs inside real Anchor Chromium with the preview CSP and subsequent network blocked, not the application's Node process or the paid hosted code execution API. This is DOM inspection code mode, not a general browser automation benchmark.
+
+## 6. Partner evidence and reproduction
 
 - Convex: public read query and persisted paired/live study observations.
 - Daytona: completed, provisioned independent isolated workspaces and recorded grader results.
@@ -75,6 +86,6 @@ Three actual Anchor Chromium inspections returned HTTP 200 and DOM/CSS from the 
 
 Open [Harness Lab](https://harness-lab-plum.vercel.app/), choose a seeded task, keep the model equal, enable just one module, select Daytona and the appropriate memory mode, then run the comparison. In Experiment options, isolate one module to repeat a three-pair study. Evolution selects candidates from the small approved list and tests the champion on a separate unseen task.
 
-The initial five public A/B pairs and three Evolution pairs produced 16 lane runs ($0.079683 estimated model cost). Two additional Anchor retest pairs produced four more lane runs, one failed integration verification and one successful. Across these 20 lane runs, observed estimated model cost was $0.092792 (not a final bill).
+The initial five public A/B pairs and three Evolution pairs produced 16 lane runs ($0.079683 estimated model cost). Two additional Anchor retest pairs produced four more lane runs, one failed integration verification and one successful. Including the normal-vs-code pair, these 22 lane runs had observed estimated model cost of $0.098113 (not a final bill).
 
 Run `npm run typecheck` and `npm test` for source validation. 99 contract and unit tests passed. The grader source is public; this is an honest controlled demonstration, not a tamper-proof benchmark.
