@@ -334,11 +334,58 @@ async function executeSingleAgentRun(params: {
       .catch(() => {});
   };
 
+  let lastSnapshotFingerprint = "";
+
+  const computeFingerprint = (
+    filesMap: Record<string, string>,
+    unifiedDiff: string,
+  ): string =>
+    crypto
+      .createHash("sha1")
+      .update(JSON.stringify(filesMap) + "\n--\n" + unifiedDiff)
+      .digest("hex");
+
+  const readSeedWorkspaceSnapshot = async (): Promise<string | undefined> => {
+    try {
+      const entries = await fs.readdir(task.workspaceDir, { withFileTypes: true });
+      const filesMap: Record<string, string> = {};
+      for (const entry of entries) {
+        if (!entry.isFile()) continue;
+        if (
+          entry.name.startsWith(".") ||
+          entry.name === "package.json" ||
+          entry.name === "package-lock.json" ||
+          entry.name === "TASK.md"
+        ) {
+          continue;
+        }
+        const text = await fs
+          .readFile(path.join(task.workspaceDir, entry.name), "utf8")
+          .catch(() => "");
+        filesMap[entry.name] = text.slice(0, 45_000);
+      }
+      if (Object.keys(filesMap).length === 0) return undefined;
+      lastSnapshotFingerprint = computeFingerprint(filesMap, "");
+      return JSON.stringify({
+        taskSlug: task.slug,
+        updatedAt: Date.now(),
+        files: filesMap,
+        changedFiles: [],
+        unifiedDiff: "",
+      });
+    } catch {
+      return undefined;
+    }
+  };
+
   try {
+    const seedUiSnapshot = await readSeedWorkspaceSnapshot();
+
     await convex.mutation(api.experiments.updateRunState, {
       runId,
       status: "provisioning",
       startedAt,
+      ...(seedUiSnapshot ? { uiSnapshotJson: seedUiSnapshot } : {}),
     });
 
     await pushEvent({
@@ -354,14 +401,17 @@ async function executeSingleAgentRun(params: {
       task.workspaceDir,
     );
 
-    const captureWorkspaceSnapshot = async (): Promise<{
+    const captureWorkspaceSnapshot = async (
+      force = false,
+    ): Promise<{
       uiSnapshotJson?: string;
       changedFiles: string[];
       diffPreview?: string;
       hasHtmlPreview: boolean;
+      changed: boolean;
     }> => {
       if (!sandbox) {
-        return { changedFiles: [], hasHtmlPreview: false };
+        return { changedFiles: [], hasHtmlPreview: false, changed: false };
       }
       try {
         const allFiles = await sandbox.listFiles();
@@ -370,24 +420,32 @@ async function executeSingleAgentRun(params: {
           "index.html",
           "board.mjs",
           "styles.css",
+          "app.js",
+          "main.js",
+          "script.js",
           "spec-validator.mjs",
           "history.mjs",
         ];
+        const uiExt = /\.(html?|css|m?js|jsx|tsx)$/i;
         const ordered = [
           ...priorityFiles.filter((f) => allFiles.includes(f)),
           ...allFiles.filter(
+            (f) => !priorityFiles.includes(f) && uiExt.test(f) && !f.startsWith("."),
+          ),
+          ...allFiles.filter(
             (f) =>
               !priorityFiles.includes(f) &&
+              !uiExt.test(f) &&
               f !== "package.json" &&
               f !== "package-lock.json" &&
               f !== "TASK.md" &&
               !f.startsWith("."),
           ),
-        ].slice(0, 6);
+        ].slice(0, 10);
 
         for (const rel of ordered) {
           const text = await sandbox.readFile(rel).catch(() => "");
-          filesMap[rel] = text.slice(0, 12_000);
+          filesMap[rel] = text.slice(0, 45_000);
         }
 
         const diffSummary = await sandbox.getDiffSummary().catch(() => ({
@@ -397,14 +455,23 @@ async function executeSingleAgentRun(params: {
 
         const hasHtmlPreview =
           task.slug === "react-kanban-bugfix" ||
-          Boolean(filesMap["index.html"]?.trim());
+          Object.entries(filesMap).some(
+            ([name, body]) => /\.html?$/i.test(name) && body.trim().length > 0,
+          );
+
+        const trimmedDiff = diffSummary.unifiedDiff.slice(0, 16_000);
+        const fingerprint = computeFingerprint(filesMap, trimmedDiff);
+        const changed = force || fingerprint !== lastSnapshotFingerprint;
+        if (changed) {
+          lastSnapshotFingerprint = fingerprint;
+        }
 
         const uiSnapshotJson = JSON.stringify({
           taskSlug: task.slug,
           updatedAt: Date.now(),
           files: filesMap,
           changedFiles: diffSummary.changedFiles,
-          unifiedDiff: diffSummary.unifiedDiff.slice(0, 10_000),
+          unifiedDiff: trimmedDiff,
         });
 
         return {
@@ -412,13 +479,14 @@ async function executeSingleAgentRun(params: {
           changedFiles: diffSummary.changedFiles,
           diffPreview: diffSummary.unifiedDiff,
           hasHtmlPreview,
+          changed,
         };
       } catch {
-        return { changedFiles: [], hasHtmlPreview: false };
+        return { changedFiles: [], hasHtmlPreview: false, changed: false };
       }
     };
 
-    const initialSnap = await captureWorkspaceSnapshot();
+    const initialSnap = await captureWorkspaceSnapshot(true);
     const livePreviewUrl =
       initialSnap.hasHtmlPreview && params.appOrigin
         ? `${params.appOrigin}/api/preview/${runId}`
@@ -506,8 +574,8 @@ async function executeSingleAgentRun(params: {
       onEvent: pushEvent,
       onMetricsUpdate: pushLiveMetrics,
       onFileChanged: async () => {
-        const snap = await captureWorkspaceSnapshot();
-        if (snap.uiSnapshotJson) {
+        const snap = await captureWorkspaceSnapshot(false);
+        if (snap.changed && snap.uiSnapshotJson) {
           await convex
             .mutation(api.experiments.updateRunState, {
               runId,
@@ -515,6 +583,9 @@ async function executeSingleAgentRun(params: {
               uiSnapshotJson: snap.uiSnapshotJson,
               changedFiles: snap.changedFiles,
               diffPreview: snap.diffPreview,
+              ...(snap.hasHtmlPreview && params.appOrigin
+                ? { previewUrl: `${params.appOrigin}/api/preview/${runId}` }
+                : {}),
             })
             .catch(() => {});
         }

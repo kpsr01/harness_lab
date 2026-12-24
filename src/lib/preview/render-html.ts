@@ -30,14 +30,14 @@ export function buildKanbanPreviewSrcDoc(
   .board-title { font-weight: 700; font-size: 13.5px; color: #fafafa; }
   .filter-bar { display: flex; gap: 6px; flex-wrap: wrap; }
   .columns-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-  .col { background: #111114; border: 1px solid #27272a; border-radius: 8px; padding: 10px; min-height: 180px; }
+  .col { background: #111114; border: 1px solid #27272a; border-radius: 8px; padding: 10px; min-height: 210px; }
   .col-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #a1a1aa; font-weight: 700; }
   .col-count { background: #27272a; color: #fafafa; padding: 1px 7px; border-radius: 999px; font-family: monospace; }
   .card { background: #18181b; border: 1px solid #27272a; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
   .card-title { font-weight: 600; font-size: 12px; color: #fafafa; }
-  .card-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; gap: 4px; }
+  .card-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 6px; gap: 4px; }
   .prio { font-size: 10px; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; background: #27272a; color: #e4e4e7; font-weight: 600; }
-  .move-btn { background: #27272a; color: #e4e4e7; border: 1px solid #3f3f46; border-radius: 4px; padding: 2px 6px; font-size: 11px; cursor: pointer; }
+  .move-btn { background: #27272a; color: #e4e4e7; border: 1px solid #3f3f46; border-radius: 4px; padding: 2px 6px; font-size: 11px; cursor: pointer; white-space: nowrap; }
   .move-btn:hover { background: #3f3f46; color: #fff; }
   .err-box { background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.45); color: #fca5a5; padding: 10px; border-radius: 6px; font-family: monospace; font-size: 11.5px; }
   /* Agent stylesheet under test */
@@ -82,7 +82,7 @@ export function buildKanbanPreviewSrcDoc(
               '<div class="card-title">' + c.title + '</div>' +
               '<div class="card-meta">' +
                 '<span class="prio">' + c.priority + '</span>' +
-                '<div style="display:flex;gap:4px;">' + leftBtn + rightBtn + backToTodoBtn + '</div>' +
+                '<div style="display:flex;gap:4px;flex-wrap:nowrap;">' + leftBtn + rightBtn + backToTodoBtn + '</div>' +
               '</div>' +
             '</div>';
           }).join("");
@@ -124,4 +124,92 @@ export function buildKanbanPreviewSrcDoc(
   </script>
 </body>
 </html>`;
+}
+
+function resolveWorkspaceAsset(
+  files: Record<string, string>,
+  rawPath: string,
+): string | null {
+  const cleaned = rawPath
+    .trim()
+    .split("?")[0]
+    .split("#")[0]
+    .replace(/^\.?\//, "");
+  if (!cleaned || /^https?:\/\//i.test(rawPath) || rawPath.startsWith("//")) {
+    return null;
+  }
+  if (files[cleaned] !== undefined) return files[cleaned];
+  const base = cleaned.split("/").pop();
+  if (base) {
+    const match = Object.entries(files).find(
+      ([k]) => k === base || k.endsWith(`/${base}`),
+    );
+    if (match) return match[1];
+  }
+  return null;
+}
+
+/**
+ * Inlines local workspace CSS and JS assets referenced by an HTML document so
+ * multi-file HTML/CSS/JS apps built by agents render live inside srcDoc iframes
+ * and /api/preview/[runId].
+ */
+export function buildCustomHtmlPreviewSrcDoc(
+  files: Record<string, string>,
+): string | null {
+  const htmlEntry =
+    files["index.html"] !== undefined
+      ? ["index.html", files["index.html"]]
+      : Object.entries(files).find(([name, body]) =>
+          /\.html?$/i.test(name) && body.trim().length > 0,
+        );
+  if (!htmlEntry) return null;
+
+  let html = htmlEntry[1];
+  if (!html.trim()) return null;
+
+  // Inline local <link rel="stylesheet" href="...">
+  html = html.replace(
+    /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*\/?>/gi,
+    (fullTag, href: string) => {
+      const css = resolveWorkspaceAsset(files, href);
+      return css !== null ? `<style>\n${css}\n</style>` : fullTag;
+    },
+  );
+  html = html.replace(
+    /<link\b[^>]*href=["']([^"']+)["'][^>]*rel=["']stylesheet["'][^>]*\/?>/gi,
+    (fullTag, href: string) => {
+      const css = resolveWorkspaceAsset(files, href);
+      return css !== null ? `<style>\n${css}\n</style>` : fullTag;
+    },
+  );
+
+  // Inline local <script src="..."></script>
+  html = html.replace(
+    /<script\b([^>]*)src=["']([^"']+)["']([^>]*)>\s*<\/script>/gi,
+    (fullTag, before: string, src: string, after: string) => {
+      const js = resolveWorkspaceAsset(files, src);
+      if (js === null) return fullTag;
+      const safeJs = js.replace(/<\/script>/gi, "<\\/script>");
+      const attrs = `${before}${after}`.trim();
+      return `<script${attrs ? ` ${attrs}` : ""}>\n${safeJs}\n</script>`;
+    },
+  );
+
+  return html;
+}
+
+export function buildLivePreviewSrcDoc(
+  taskSlug: string,
+  files?: Record<string, string>,
+): string | null {
+  if (!files) return null;
+  if (
+    taskSlug === "react-kanban-bugfix" &&
+    files["board.mjs"] &&
+    files["styles.css"] !== undefined
+  ) {
+    return buildKanbanPreviewSrcDoc(files["board.mjs"], files["styles.css"]);
+  }
+  return buildCustomHtmlPreviewSrcDoc(files);
 }

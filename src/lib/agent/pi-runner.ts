@@ -183,7 +183,7 @@ function buildCoreTools(
   sandbox: SandboxSession,
   emit: (event: PiRunEventPayload) => void,
   readFiles: Set<string>,
-  onFileChanged?: (relativePath: string) => void,
+  onFileChanged?: (relativePath: string) => void | Promise<void>,
 ): AgentTool<any, any>[] {
   const readParams = obj({
     path: str({ description: "Workspace-relative file path to read." }),
@@ -230,7 +230,7 @@ function buildCoreTools(
     async execute(_id, params) {
       await sandbox.writeFile(params.path, params.content);
       readFiles.add(params.path.replace(/^\.\//, ""));
-      onFileChanged?.(params.path);
+      await Promise.resolve(onFileChanged?.(params.path)).catch(() => {});
       emit({
         kind: "file_change",
         title: `write ${params.path}`,
@@ -256,7 +256,7 @@ function buildCoreTools(
     parameters: editParams,
     async execute(_id, params) {
       const res = await sandbox.editFile(params.path, params.oldText, params.newText);
-      onFileChanged?.(params.path);
+      await Promise.resolve(onFileChanged?.(params.path)).catch(() => {});
       emit({
         kind: "file_change",
         title: `edit ${params.path}`,
@@ -283,6 +283,7 @@ function buildCoreTools(
     parameters: bashParams,
     async execute(_id, params) {
       const res = await sandbox.exec(params.command, 25_000);
+      await Promise.resolve(onFileChanged?.("*")).catch(() => {});
       const output = [res.stdout, res.stderr].filter(Boolean).join("\n").trim();
       emit({
         kind: "terminal",
@@ -323,7 +324,7 @@ function buildOptionalModuleTools(options: {
   memoryNamespace: string;
   flags: HarnessRuntimeFlags;
   readFiles: Set<string>;
-  onFileChanged?: (relativePath: string) => void;
+  onFileChanged?: (relativePath: string) => void | Promise<void>;
   emit: (event: PiRunEventPayload) => void;
   onMemoryOp?: PiRunOptions["onMemoryOp"];
 }): AgentTool<any, any>[] {
@@ -535,7 +536,6 @@ function buildOptionalModuleTools(options: {
         for (const [filePath, nextContent] of staged.entries()) {
           await sandbox.writeFile(filePath, nextContent);
           readFiles.add(filePath.replace(/^\.\//, ""));
-          onFileChanged?.(filePath);
           emit({
             kind: "file_change",
             title: `batch_edit ${filePath}`,
@@ -543,6 +543,7 @@ function buildOptionalModuleTools(options: {
             toolName: "batch_edit",
           });
         }
+        await Promise.resolve(onFileChanged?.("*")).catch(() => {});
 
         return {
           content: [

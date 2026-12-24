@@ -2,7 +2,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { NextResponse } from "next/server";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
-import { buildKanbanPreviewSrcDoc } from "@/lib/preview/render-html";
+import { buildLivePreviewSrcDoc } from "@/lib/preview/render-html";
 
 export const dynamic = "force-dynamic";
 
@@ -34,20 +34,9 @@ export async function GET(
       files?: Record<string, string>;
     };
 
-    let html = "";
-    if (
-      (snap.taskSlug === "react-kanban-bugfix" || parsed.taskSlug === "react-kanban-bugfix") &&
-      parsed.files?.["board.mjs"]
-    ) {
-      html = buildKanbanPreviewSrcDoc(
-        parsed.files["board.mjs"],
-        parsed.files["styles.css"] ?? "",
-      );
-    } else if (parsed.files?.["index.html"]) {
-      html = parsed.files["index.html"];
-    } else {
-      html = "<!doctype html><html><body><p>No HTML preview for this task.</p></body></html>";
-    }
+    const html =
+      buildLivePreviewSrcDoc(parsed.taskSlug ?? snap.taskSlug, parsed.files) ??
+      "<!doctype html><html><body><p>No HTML preview for this task.</p></body></html>";
 
     return new NextResponse(html, {
       status: 200,

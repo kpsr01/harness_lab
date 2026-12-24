@@ -16,6 +16,7 @@ import {
 } from "@/lib/partners/mastra";
 import { redactSensitiveText } from "@/lib/partners/sentry";
 import { buildUnifiedDiff } from "@/lib/diff/unified-diff";
+import { buildCustomHtmlPreviewSrcDoc } from "@/lib/preview/render-html";
 
 describe("Harness Lab — Core Runtime, Plan Mode, /goal Mode, Sandboxes & Graders", () => {
   it("runs a real Pi baseline vs challenger (Plan Mode + /goal Mode) in isolated sandboxes and grades independently", async () => {
@@ -314,5 +315,16 @@ export function validateSubmission(entry) {
     expect(diff).toContain("+const b = 20;");
     expect(diff).toContain("+const d = 4;");
     expect(buildUnifiedDiff("same.mjs", before, before)).toBe("");
+  });
+
+  it("inlines local CSS and JS assets for multi-file custom HTML live previews", () => {
+    const html = buildCustomHtmlPreviewSrcDoc({
+      "index.html":
+        '<!doctype html><html><head><link rel="stylesheet" href="./styles.css"></head><body><div id="app"></div><script src="app.js"></script></body></html>',
+      "styles.css": "body { background: #111; }",
+      "app.js": 'document.getElementById("app").textContent = "LIVE";',
+    });
+    expect(html).toContain("<style>\nbody { background: #111; }\n</style>");
+    expect(html).toContain('document.getElementById("app").textContent = "LIVE";');
   });
 });

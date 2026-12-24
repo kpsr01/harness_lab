@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Code2,
   Eye,
+  ExternalLink,
   FileCode2,
   GitCompare,
   Terminal,
@@ -11,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { LiveEventDoc, LiveRunDoc } from "@/components/RunLane";
-import { buildKanbanPreviewSrcDoc } from "@/lib/preview/render-html";
+import { buildLivePreviewSrcDoc } from "@/lib/preview/render-html";
 import { buildUnifiedDiff } from "@/lib/diff/unified-diff";
 
 interface UiSnapshotPayload {
@@ -61,7 +62,8 @@ function inspectKanbanLiveDeltas(
     return Boolean(val && val !== "transparent" && val !== "none" && val !== "inherit");
   };
   const allowsBackwardMove = (js: string) =>
-    Boolean(js) && !/column\s*===\s*["']done["']\s*&&\s*targetColumn\s*===\s*["']todo["']/.test(js);
+    Boolean(js) &&
+    !/column\s*===\s*["']done["']\s*&&\s*targetColumn\s*===\s*["']todo["']/.test(js);
   const excludesArchivedCounts = (js: string) => {
     const idx = js.indexOf("getColumnCounts");
     if (idx === -1) return false;
@@ -113,11 +115,7 @@ function countDiffStats(diffText: string): { added: number; removed: number } {
 function UnifiedDiffView({ diffText, emptyText }: { diffText: string; emptyText: string }) {
   const trimmed = diffText.trim();
   if (!trimmed) {
-    return (
-      <div className="sandbox-empty">
-        {emptyText}
-      </div>
-    );
+    return <div className="sandbox-empty">{emptyText}</div>;
   }
   const lines = trimmed.split("\n").slice(0, 260);
   return (
@@ -170,7 +168,7 @@ function SandboxFilesView({
   }
 
   const content = files[activeFile] ?? "";
-  const lines = content.split("\n").slice(0, 220);
+  const lines = content.split("\n").slice(0, 240);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
@@ -296,26 +294,34 @@ function WorkspacePane({
     [run?.changedFiles, snap?.changedFiles],
   );
 
-  const boardJs = files["board.mjs"];
-  const stylesCss = files["styles.css"];
-  const customHtml = files["index.html"];
+  const srcDoc = useMemo(
+    () => buildLivePreviewSrcDoc(snap?.taskSlug ?? taskSlug, files),
+    [snap?.taskSlug, taskSlug, files],
+  );
 
-  const srcDoc = useMemo(() => {
-    if (taskSlug === "react-kanban-bugfix" && boardJs && stylesCss !== undefined) {
-      return buildKanbanPreviewSrcDoc(boardJs, stylesCss);
+  // Visual pulse when live UI snapshot refreshes mid-run
+  const [justUpdated, setJustUpdated] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const lastUpdatedRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    const ts = snap?.updatedAt;
+    if (!ts) return;
+    if (lastUpdatedRef.current !== undefined && lastUpdatedRef.current !== ts) {
+      setRevision((r) => r + 1);
+      setJustUpdated(true);
+      const timer = setTimeout(() => setJustUpdated(false), 1100);
+      lastUpdatedRef.current = ts;
+      return () => clearTimeout(timer);
     }
-    if (customHtml && customHtml.trim()) {
-      return customHtml;
-    }
-    return null;
-  }, [taskSlug, boardJs, stylesCss, customHtml]);
+    lastUpdatedRef.current = ts;
+  }, [snap?.updatedAt]);
 
   const rawDiff = useMemo(() => {
     const candidate = (snap?.unifiedDiff || run?.diffPreview || "").trim();
     if (candidate && candidate !== "(no file changes detected)") {
       return candidate;
     }
-    // If no baseline-vs-current diff yet, compute live diff against the other harness if files differ
     if (otherSnap?.files && Object.keys(files).length > 0) {
       const blocks: string[] = [];
       for (const [name, content] of Object.entries(files)) {
@@ -342,10 +348,13 @@ function WorkspacePane({
     run?.status === "provisioning" ||
     run?.status === "grading";
 
+  const latestEvent = events.length > 0 ? events[events.length - 1] : null;
+  const popoutHref = run?._id && srcDoc ? `/api/preview/${run._id}` : null;
+
   return (
     <div
-      className={`lane-card ${isChallenger ? "challenger" : ""}`}
-      style={{ minHeight: 420 }}
+      className={`lane-card ${isChallenger ? "challenger" : ""} ${justUpdated ? "live-flash" : ""}`}
+      style={{ minHeight: 460 }}
     >
       <div className="lane-header">
         <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -362,6 +371,11 @@ function WorkspacePane({
           >
             {run ? run.harnessName : isChallenger ? "Challenger" : "Baseline"}
           </strong>
+          {justUpdated && (
+            <span className="badge badge-emerald mono" style={{ fontSize: 10 }}>
+              LIVE UPDATE
+            </span>
+          )}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
           {(diffStats.added > 0 || diffStats.removed > 0) && (
@@ -382,36 +396,78 @@ function WorkspacePane({
             </span>
           )}
           <span className={`badge mono ${isActive ? "badge-cyan" : ""}`}>
+            {isActive && <span className="live-dot-sm" />}
             {run?.status ?? "idle"}
           </span>
+          {popoutHref && (
+            <a
+              href={popoutHref}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-icon-link"
+              title="Open live rendered UI in new tab"
+            >
+              <ExternalLink size={12} />
+            </a>
+          )}
         </div>
       </div>
 
-      {/* Body based on active viewMode */}
-      {viewMode === "ui" && srcDoc ? (
-        <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-          <iframe
-            title={`${role}-ui-preview`}
-            sandbox="allow-scripts"
-            srcDoc={srcDoc}
-            style={{
-              width: "100%",
-              height: 345,
-              border: "none",
-              background: "#070b12",
-            }}
-          />
-          <div className="sandbox-footer-bar">
-            <span>
-              {changedFiles.length > 0
-                ? `Live edit: ${changedFiles.join(", ")}`
-                : "Interactive live preview — click controls to test behavior"}
-            </span>
-            <span className="mono">
-              {snap?.updatedAt ? new Date(snap.updatedAt).toLocaleTimeString() : ""}
-            </span>
-          </div>
+      {/* Live agent action ticker right above the live UI while running */}
+      {isActive && (
+        <div className="live-activity-bar mono">
+          <span className="live-pill">
+            <span className="live-dot-sm" /> LIVE
+          </span>
+          <span className="live-activity-text">
+            {latestEvent
+              ? latestEvent.title
+              : run?.status === "provisioning"
+                ? "Booting isolated sandbox..."
+                : "Running agent..."}
+          </span>
+          {revision > 0 && (
+            <span className="live-rev-badge">rev {revision}</span>
+          )}
         </div>
+      )}
+
+      {/* Body based on active viewMode */}
+      {viewMode === "ui" ? (
+        srcDoc ? (
+          <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+            <iframe
+              title={`${role}-ui-preview`}
+              sandbox="allow-scripts"
+              srcDoc={srcDoc}
+              style={{
+                width: "100%",
+                height: 410,
+                border: "none",
+                background: "#070b12",
+                flex: 1,
+              }}
+            />
+            <div className="sandbox-footer-bar">
+              <span>
+                {changedFiles.length > 0
+                  ? `Live edit: ${changedFiles.join(", ")}`
+                  : isActive
+                    ? "Rendering starter UI — updates automatically on every agent file write"
+                    : "Interactive live preview — click controls to test behavior"}
+              </span>
+              <span className="mono">
+                {snap?.updatedAt ? new Date(snap.updatedAt).toLocaleTimeString() : ""}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="sandbox-empty">
+            {isActive
+              ? "Waiting for agent to write HTML/UI files — live rendered preview will appear here automatically."
+              : "No HTML UI file was produced in this sandbox."}
+          </div>
+        )
       ) : viewMode === "diff" ? (
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
           <UnifiedDiffView
@@ -470,10 +526,14 @@ export function SideBySideUiPreview({
 
   const hasRenderableUi = useMemo(() => {
     if (taskSlug === "react-kanban-bugfix") return true;
-    return Boolean(
-      baseSnap?.files?.["index.html"]?.trim() ||
-        chalSnap?.files?.["index.html"]?.trim(),
-    );
+    const hasHtml = (files?: Record<string, string>) =>
+      Boolean(
+        files &&
+          Object.entries(files).some(
+            ([name, body]) => /\.html?$/i.test(name) && body.trim().length > 0,
+          ),
+      );
+    return hasHtml(baseSnap?.files) || hasHtml(chalSnap?.files);
   }, [taskSlug, baseSnap, chalSnap]);
 
   const hasSubstantiveDiff = useMemo(() => {
@@ -539,6 +599,12 @@ export function SideBySideUiPreview({
     return { diffFileCount, added, removed };
   }, [baseSnap, chalSnap]);
 
+  const isEitherRunning =
+    baselineRun?.status === "running" ||
+    baselineRun?.status === "provisioning" ||
+    challengerRun?.status === "running" ||
+    challengerRun?.status === "provisioning";
+
   return (
     <section className="panel-card" style={{ padding: 14 }}>
       <div
@@ -559,11 +625,15 @@ export function SideBySideUiPreview({
           )}
           <h2 style={{ margin: 0, fontSize: 15 }}>
             {hasRenderableUi
-              ? "Side-by-Side Live UI & Sandbox Diff"
+              ? "Side-by-Side Live UI Render"
               : "Side-by-Side Live Sandbox Workspace"}
           </h2>
-          <span className="badge">
-            {hasRenderableUi ? "Interactive UI" : "Live sandbox snapshot"}
+          <span className={`badge ${isEitherRunning ? "badge-emerald" : ""}`}>
+            {isEitherRunning
+              ? "Streaming live"
+              : hasRenderableUi
+                ? "Interactive UI"
+                : "Live sandbox snapshot"}
           </span>
           {crossHarnessDiff && crossHarnessDiff.diffFileCount > 0 && (
             <span className="badge badge-cyan mono">
