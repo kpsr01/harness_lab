@@ -18,6 +18,8 @@ describe("judge-facing sponsor labs",()=>{
     expect(baseline.enabledModules).toEqual(["anchor_browser"]);
     expect(challenger.enabledModules).toEqual(baseline.enabledModules);
     expect(baseline.moduleOptions.anchor_browser.inspectionMode).toBe(0);
+    expect(baseline.moduleOptions.anchor_browser.viewportWidth).toBe(390);
+    expect(challenger.moduleOptions.anchor_browser.viewportWidth).toBe(390);
     expect(challenger.moduleOptions.anchor_browser.inspectionMode).toBe(1);
   });
   it("does not count a tool start, configuration, or model claim as proof",()=>{
