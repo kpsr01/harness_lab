@@ -10,6 +10,7 @@ import { eventOutcome } from "@/lib/partners/public-evidence";
 import "./sponsor-proof.css";
 
 const ICONS={docs:BookOpen,memory:Brain,browser:Globe};
+const fmtTime=(run:LiveRunDoc|null|undefined)=>run?.status==="completed"&&run.metrics.elapsedMs!=null?(run.metrics.elapsedMs/1000).toFixed(1)+"s":"—";
 const fmtScore=(run:LiveRunDoc|null|undefined)=>run?.status==="completed"&&hasCompleteGrade(run.evaluation)?`${run.evaluation.passedChecks}/${run.evaluation.totalChecks}`:"—";
 
 export function SponsorLabProof({recent,partners,launching,onLoad,onReplay}:{recent:ArenaExperiment[];partners:PartnerReadiness[];launching:boolean;onLoad:(id:SponsorLabId)=>void;onReplay:(id:string)=>void}) {
@@ -18,12 +19,13 @@ export function SponsorLabProof({recent,partners,launching,onLoad,onReplay}:{rec
   const record=recent.find(r=>r._id===lab.record&&r.runMode==="live"&&r.status==="completed");
   const ready=partners.some(p=>p.id===lab.partner&&p.configured)&&partners.some(p=>p.id==="daytona"&&p.configured);
   const hasRecord=!!record&&hasCompleteGrade(record.baselineRun?.evaluation)&&hasCompleteGrade(record.challengerRun?.evaluation);
+  const metric=lab.metric==="time"?fmtTime:fmtScore;
   return <section className="sponsor-proof" aria-label="Example experiments">
     <div className="sponsor-proof-kicker"><span><i/> TRY AN EXPERIMENT</span><span>01 VARIABLE</span></div>
     <div className="sponsor-tabs" role="group" aria-label="Choose capability">{SPONSOR_LABS.map(l=>{const Icon=ICONS[l.id];return <button key={l.id} aria-pressed={selected===l.id} onClick={()=>setSelected(l.id)} disabled={launching}><Icon size={14}/><span>{l.id==="browser"?"Anchor":l.name}</span></button>})}</div>
     <strong className="sponsor-question">{lab.title}</strong>
-    <div className="sponsor-metrics"><div><small>{lab.control}</small><b>{fmtScore(record?.baselineRun)}</b></div><ArrowRight size={17}/><div><small>{lab.variant}</small><b>{fmtScore(record?.challengerRun)}</b></div></div>
-    <div className="sponsor-hint">{hasRecord?"Independent checks passed":lab.hint}{hasRecord&&<span> · recorded run</span>}</div>
+    <div className="sponsor-metrics"><div><small>{lab.control}</small><b>{metric(record?.baselineRun)}</b></div><ArrowRight size={17}/><div><small>{lab.variant}</small><b>{metric(record?.challengerRun)}</b></div></div>
+    <div className="sponsor-hint">{hasRecord?(lab.id==="browser"?("Both "+fmtScore(record?.challengerRun)+" · three devices, one Anchor session"):"Independent checks passed"):lab.hint}{hasRecord&&<span> · recorded run</span>}</div>
     <div className="sponsor-actions"><button type="button" className="sponsor-load" disabled={!ready||launching} onClick={()=>onLoad(lab.id)}>Try this <ArrowRight size={14}/></button><button type="button" disabled={launching||!hasRecord} className="sponsor-replay" onClick={()=>onReplay(lab.record)}><Play size={13}/> Replay <ArrowUpRight size={12}/></button></div>
   </section>
 }
@@ -46,11 +48,19 @@ function checkoutReport(run:LiveRunDoc|null){
     return {rows:Array.isArray(value.runs)?value.runs as CheckoutMeasure[]:[]};
   }catch{return null}
 }
-function CheckoutReleaseEvidence({baseline,challenger}:{baseline:LiveRunDoc|null;challenger:LiveRunDoc|null}){
+function CheckoutReleaseEvidence({baseline,challenger,challengerEvents}:{baseline:LiveRunDoc|null;challenger:LiveRunDoc|null;challengerEvents:LiveEventDoc[]}){
+  const sweep=challengerEvents.find(e=>{
+    if(e.toolName!=="browser_code"||eventOutcome(e)?.ok!==true)return false;
+    try{
+      const payload=JSON.parse(e.detail.replace(/^Returned \d+ characters · /,""));
+      return Array.isArray(payload.results)&&[360,768,1280].every(w=>payload.results.some((r:{width:number;result?:CheckoutMeasure})=>r.width===w&&r.result?.width===w&&r.result.receipt==="Order confirmed"));
+    }catch{return false}
+  });
   const a=checkoutReport(baseline),b=checkoutReport(challenger);
   if(!a&&!b)return null;
   const arms=[{report:a,run:baseline},{report:b,run:challenger}];
   return <div className="checkout-evidence"><div className="checkout-evidence-title"><strong>Release readiness</strong><small>Simulated checkout · independent Chromium verification</small></div>
+    {sweep&&<p className="checkout-sweep-proof"><CheckCircle2 size={13}/> Anchor: one real browser session, three completed checkout journeys</p>}
     <div className="checkout-devices">{[360,768,1280].map((width,i)=>{
       const results=arms.map(({report,run})=>({row:report?.rows.find(r=>r?.width===width),verified:run?.evaluation?.checks.find(c=>c.id==="report-"+width)?.passed===true}));
       const proof=results[1].verified?results[1].row:results[0].verified?results[0].row:undefined;
@@ -88,7 +98,7 @@ export function SponsorReceipts({baseline,challenger,baselineEvents,challengerEv
     ? b.checks.filter(c=>c.passed&&!a.checks.find(x=>x.id===c.id)?.passed).map(c=>c.name):[];
   return <section className="sponsor-receipts" aria-label="Partner execution receipts">
     <header><div><span className="research-label">PARTNER RECEIPTS</span><h3>See what actually ran.</h3></div><span className="sponsor-count">{passed}/{rows.length} observed{running?" · streaming":""}</span></header>
-    <CheckoutReleaseEvidence baseline={baseline} challenger={challenger}/>
+    <CheckoutReleaseEvidence baseline={baseline} challenger={challenger} challengerEvents={challengerEvents}/>
     <div className="receipt-grid">{rows.map(s=>{const Icon=s.icon;const ok=s.counts.some(c=>c.ok>0),failed=s.counts.some(c=>c.failed>0);return <button key={s.id} type="button" aria-expanded={open===s.id} className={open===s.id?"receipt selected":"receipt"} onClick={()=>setOpen(open===s.id?null:s.id)}><div><Icon size={15}/><strong>{s.name}</strong>{failed?<XCircle size={14} className="receipt-failed"/>:ok?<CheckCircle2 size={14} className="receipt-ok"/>:<CircleDashed size={14}/>}</div><small>{s.verb}</small><span className="receipt-ab">{s.id==="mastra"?<b>{ok?"Pair complete":"Pair pending"}</b>:<><b>A {s.counts[0].ok}</b><b>B {s.counts[1].ok}</b></>}{failed&&<em>{s.counts[0].failed+s.counts[1].failed} failed</em>}</span></button>})}</div>
     {selected&&<div className="receipt-expanded"><div><b>{selected.name}</b> · {selected.desc}</div>{selected.id==="convex"?<p>These counts are the actual loaded trace events from each persisted Convex lane.</p>:<div className="receipt-evidence-lanes">{selected.counts.map((c,i)=><div key={i}><strong>{i===0?"Baseline":"Challenger"} · {c.ok} successful, {c.failed} failed</strong>{c.events.slice(-3).map(e=><p key={e._id}>{e.title.slice(0,140)}<small>{e.detail.slice(0,150)}</small></p>)}{c.events.length===0&&<p>No observed operation in loaded events.</p>}</div>)}</div>}
     </div>}

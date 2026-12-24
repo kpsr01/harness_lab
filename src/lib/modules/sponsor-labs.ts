@@ -4,7 +4,7 @@ import type { HarnessConfig, MemoryMode, ModuleId, PartnerId } from "@/lib/types
 export const SPONSOR_LABS = [
   { id:"docs", partner:"firecrawl", name:"Firecrawl", title:"Read the real spec", task:"firecrawl-buildbreak-spec", module:"firecrawl_docs", memoryMode:"cold", record:"j572m50jf4c7hh4x5b577h7rfs8mqnk5", control:"Shell only", variant:"Live docs", metric:"checks", hint:"Live rules → working validator" },
   { id:"memory", partner:"supermemory", name:"Supermemory", title:"Recall team decisions", task:"react-kanban-memory-followup", module:"supermemory", memoryMode:"warm", record:"j57dwrwbsy7vaw17p4sct0hbn18mpxnk", control:"No memory", variant:"Warm archive", metric:"checks", hint:"Seeded ADR archive → history & shortcuts" },
-  { id:"browser", partner:"anchorbrowser", name:"Anchor Browser", title:"Test a checkout before release", task:"checkout-release-audit", module:"anchor_browser", memoryMode:"cold", record:"", control:"Vanilla", variant:"Anchor Browser", metric:"checks", hint:"One checkout journey · three real viewport sizes" },
+  { id:"browser", partner:"anchorbrowser", name:"Anchor Browser", title:"Test a checkout before release", task:"checkout-release-audit", module:"anchor_browser", memoryMode:"cold", record:"j576q1v0k84ycmf0c2y7g6309d8mqqgx", control:"Vanilla", variant:"Anchor Browser", metric:"time", hint:"One checkout journey · three real viewport sizes" },
 ] as const satisfies readonly {id:string;partner:PartnerId;name:string;title:string;task:string;module:ModuleId;memoryMode:MemoryMode;record:string;control:string;variant:string;metric:"checks"|"time";hint:string}[];
 export type SponsorLabId = typeof SPONSOR_LABS[number]["id"];
 

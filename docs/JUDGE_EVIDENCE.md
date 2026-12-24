@@ -105,3 +105,19 @@ Run `npm run typecheck` and `npm test` for source validation. 104 contract and u
 | Estimated model cost | $0.005572 | $0.005456 |
 
 Code mode returned 91.5% fewer successful response characters while exercising multiple interaction states, but missed desktop two-column layout and was slower. Both modes hit provider rate limits (HTTP 429); code mode also had a page-inspection error. This is an honest tradeoff, not a claim of guaranteed efficiency or correctness. Browser character counts are not billed tokens; costs exclude partner services.
+
+## One Anchor browser session, three checkout journeys
+
+[Replay the completed vanilla vs Anchor comparison](https://harness-lab-plum.vercel.app/?experiment=j576q1v0k84ycmf0c2y7g6309d8mqqgx). The same model and starter wrote a reusable browser QA script and a measured JSON report. Independent Chromium verified all three report rows and the script at five sizes including two unseen ones.
+
+| Metric | Vanilla | Anchor code mode |
+|---|---:|---:|
+| Independent checks | 9/9 | 9/9 |
+| Coding time | 38.288s | 14.993s |
+| Model calls | 8 | 6 |
+| Tool calls | 9 | 7 |
+| Input tokens | 39,643 | 28,550 |
+| Estimated model cost | $0.003023 | $0.002041 |
+| Remote Anchor operations | 0 | 1 |
+
+Vanilla used its shell to install and run Playwright, while the challenger used one real Anchor Chromium session to execute the audit at 360, 768 and 1280px. The 633-character successful tool response records actual confirmation and geometry. The release matrix identifies the mobile page overflow and clipped receipt references on phone/tablet; at desktop the observed layout fit. No real payment or external checkout occurred. This is one post-fix paired observation: 60.8% less elapsed coding time and 32.5% less estimated model cost (partner infrastructure excluded), equal correctness. Earlier [snapshot-v-code checkout pair](https://harness-lab-plum.vercel.app/?experiment=j57158jqmjy6x6bsvmq0xqr1h98mqta1) had both 9/9 but the code lane fell back to local Chromium after a page error and rate limits. Preview publication was subsequently sequenced before browser inspection. All runs remain visible.
