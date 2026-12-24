@@ -13,7 +13,7 @@ const execFileAsync = promisify(execFile);
 const MAX_FILES = 256;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_TOTAL_BYTES = 4 * 1024 * 1024;
-const BROWSER_TASKS = new Set(["react-kanban-bugfix", "responsive-incident-dashboard"]);
+const BROWSER_TASKS = new Set(["react-kanban-bugfix", "responsive-incident-dashboard", "checkout-release-audit"]);
 
 function safeRelative(rel: string): boolean {
   return rel.length > 0 && rel.length <= 512 && !rel.startsWith("/") &&

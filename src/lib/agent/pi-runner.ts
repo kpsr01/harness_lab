@@ -123,7 +123,7 @@ function buildEffectiveSystemPrompt(
   }
   if (enabled.has("anchor_browser") && moduleOptionNumber(harness,"anchor_browser","inspectionMode") === 1) {
     parts.push(livePreviewUrl
-      ? "Module active (Anchor DOM Code Mode): Use browser_code to run a JavaScript function body in this run's live preview. Use document.querySelectorAll, getComputedStyle, loops, filtering, and safe interaction with this disposable local preview (e.g. click a filter and measure the resulting DOM); return a concise JSON-serializable value. The preview refreshes after edits. Do not access external URLs or APIs."
+      ? "Module active (Anchor DOM Code Mode): Use browser_code to run a JavaScript function body in this run's live preview. Use document.querySelectorAll, getComputedStyle, loops, filtering, and safe interaction with this disposable local preview (e.g. click a filter and measure the resulting DOM); return a concise JSON-serializable value. The preview refreshes after edits. Optionally set widths=[360,768,1280] to run the same program sequentially at three actual Chromium viewport widths in ONE session; reset UI state in your program between trials. Do not access external URLs or APIs."
       : "Anchor DOM Code Mode requires a live preview; it cannot run for this task.");
   } else if (enabled.has("anchor_browser")) {
     parts.push(
@@ -739,7 +739,7 @@ function buildOptionalModuleTools(options: {
   }
 
   if (enabledModules.has("anchor_browser") && moduleOptionNumber(harness,"anchor_browser","inspectionMode") === 1) {
-    const codeParams = obj({code: str({description:"JavaScript function body operating on the current preview DOM. Use return to produce a small JSON value. No imports or external network."})});
+    const codeParams = obj({code: str({description:"JavaScript function body operating on the current preview DOM. Use return to produce a small JSON value. No imports or external network."}), widths:opt(arr(num({description:"Viewport width in CSS pixels (320–1920). Up to three distinct widths; the same body runs sequentially at each width."}))) });
     const codeTool: AgentTool<typeof codeParams> = {
       name:"browser_code",
       label:"Anchor DOM Code Mode",
@@ -749,7 +749,7 @@ function buildOptionalModuleTools(options: {
         if (!livePreviewUrl) return { content:[{type:"text",text:"DOM code mode requires a live task preview."}], details:{error:"missing_preview"}, isError:true };
         try {
           const result = await tracePartnerCall("anchorbrowser.inspect","anchorbrowser",()=>inspectUrlWithAnchorBrowser({
-            url:livePreviewUrl,task:"DOM code mode",code:params.code,
+            url:livePreviewUrl,task:"DOM code mode",code:params.code,widths:params.widths,
             viewportWidth:moduleOptionNumber(harness,"anchor_browser","viewportWidth"),
             viewportHeight:moduleOptionNumber(harness,"anchor_browser","viewportHeight"),
           }));
@@ -772,12 +772,13 @@ function buildOptionalModuleTools(options: {
         }),
       ),
       task: str({ description: "What DOM/CSS/UI/console behavior to inspect." }),
+      width: opt(num({description:"Optional viewport width in CSS pixels (320–1920)."})),
     });
     const browserTool: AgentTool<typeof browserParams> = {
       name: "browser_inspect",
       label: "Anchor Browser Inspect",
       description:
-        "Open a live URL in remote headless Chromium via Anchor Browser and return a standard DOM and computed CSS snapshot.",
+        "Open a live URL in remote headless Chromium via Anchor Browser and return a standard DOM and computed CSS snapshot. Optionally choose one viewport width per call.",
       parameters: browserParams,
       async execute(_id, params) {
         const targetUrl = params.url?.trim() || livePreviewUrl;
@@ -799,7 +800,7 @@ function buildOptionalModuleTools(options: {
             "anchorbrowser",
             () => inspectUrlWithAnchorBrowser({
               url: targetUrl, task: params.task,
-              viewportWidth: moduleOptionNumber(harness, "anchor_browser", "viewportWidth"),
+              viewportWidth: params.width ?? moduleOptionNumber(harness, "anchor_browser", "viewportWidth"),
               viewportHeight: moduleOptionNumber(harness, "anchor_browser", "viewportHeight"),
             }),
           );

@@ -29,6 +29,8 @@ export async function inspectUrlWithAnchorBrowser(params: {
   viewportHeight?: number;
   /** Browser-only JavaScript body for the disposable app preview. */
   code?: string;
+  /** Run the same program at up to three widths in one disposable preview session. */
+  widths?: number[];
 }): Promise<BrowserInspectionResult> {
   const apiKey =
     process.env.ANCHORBROWSER_API_KEY?.trim() || process.env.ANCHOR_API_KEY?.trim();
@@ -48,6 +50,11 @@ export async function inspectUrlWithAnchorBrowser(params: {
   }
 
   const codeMode = params.code !== undefined;
+  const widths = params.widths;
+  if (widths !== undefined && (!codeMode || !Array.isArray(widths) || widths.length < 1 || widths.length > 3 ||
+      new Set(widths).size !== widths.length || widths.some(w => !Number.isInteger(w) || w < 320 || w > 1920))) {
+    throw new Error("Browser sweep requires DOM code mode and 1–3 distinct valid viewport widths.");
+  }
   if (codeMode && (!/^\/api\/preview\/[a-zA-Z0-9]+$/.test(url.pathname) ||
       !params.code?.trim() || params.code.length > 4000)) {
     throw new Error("DOM code mode requires this run's preview and a JavaScript body of 1–4000 characters.");
@@ -139,14 +146,26 @@ export async function inspectUrlWithAnchorBrowser(params: {
         throw new Error("Preview does not have the required isolation policy");
       }
       await browser.call("Network.setBlockedURLs", {urls:["*"]}, targetSession);
-      const executed = await browser.call<{result?: {value?: string}; exceptionDetails?: unknown}>("Runtime.evaluate", {
-        expression: `(async () => { const output = await (async () => {\n${params.code}\n})(); return JSON.stringify(output ?? null).slice(0, 12000); })()`,
-        returnByValue:true, awaitPromise:true, timeout:8000,
-      }, targetSession, 10_000);
-      if (executed.exceptionDetails || typeof executed.result?.value !== "string") {
-        throw new Error("DOM code did not return a JSON result");
-      }
-      let output = executed.result.value;
+      const execute = async () => {
+        const executed = await browser!.call<{result?: {value?: string}; exceptionDetails?: unknown}>("Runtime.evaluate", {
+          expression: `(async () => { await new Promise(resolve=>setTimeout(resolve,60)); const output = await (async () => {\n${params.code}\n})(); return JSON.stringify(output ?? null).slice(0, 12000); })()`,
+          returnByValue:true, awaitPromise:true, timeout:8000,
+        }, targetSession, 10_000);
+        if (executed.exceptionDetails || typeof executed.result?.value !== "string") {
+          throw new Error("DOM code did not return a JSON result");
+        }
+        return executed.result.value;
+      };
+      let output: string;
+      if (widths) {
+        const results: {width:number; result:unknown}[]=[];
+        for (const width of widths) {
+          await browser.call("Emulation.setDeviceMetricsOverride", {width,height:viewportHeight,deviceScaleFactor:1,mobile:false},targetSession);
+          results.push({width,result:JSON.parse(await execute())});
+        }
+        output=JSON.stringify({results});
+        if(output.length>12000) throw new Error("Sweep returned too much data; return concise results.");
+      } else output=await execute();
       for (const value of url.searchParams.values()) {
         if (value) output = output.split(value).join("[REDACTED]");
       }

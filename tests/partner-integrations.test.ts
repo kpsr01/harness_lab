@@ -78,6 +78,19 @@ describe("Anchor Browser documented direct CDP session flow", () => {
     expect(mockFetch.mock.calls).toHaveLength(2);
   });
 
+  it("sweeps three real viewport widths in one isolated browser session", async () => {
+    const {commands,mockFetch}=setup();
+    const result=await inspectUrlWithAnchorBrowser({url:"https://example.org/api/preview/42?token=private",task:"audit",code:"return {visible:2}",viewportHeight:844,widths:[360,768,1280]});
+    expect(JSON.parse(result.summary).results.map((r:{width:number})=>r.width)).toEqual([360,768,1280]);
+    expect(commands.filter(c=>c.method==="Emulation.setDeviceMetricsOverride").slice(-3).map(c=>c.params.width)).toEqual([360,768,1280]);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(result.summary).not.toContain("private");
+  });
+  it("rejects sweeps outside the allowed bound", async()=>{
+    const {mockFetch}=setup();
+    await expect(inspectUrlWithAnchorBrowser({url:"https://example.org/api/preview/42",task:"audit",code:"return 1",widths:[360,768,1280,1920]})).rejects.toThrow(/1–3/);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
   it("cleans up and never exposes raw CDP errors", async () => {
     const {failNav, closed, mockFetch} = setup();
     failNav.value=true;
