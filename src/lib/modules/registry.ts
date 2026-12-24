@@ -92,8 +92,8 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
     shortLabel: "Plan Mode",
     category: "planning",
     description:
-      "Enforces a plan-first gate via Pi beforeToolCall: blocks file edits until the agent records its root-cause diagnosis and step-by-step plan.",
-    effectSummary: "Blocks edits until `plan` is recorded",
+      "Records a plan and gates direct write/edit/batch_edit calls before it. Bash remains available and is not restricted by this advisory workflow.",
+    effectSummary: "Gates direct edit tools; not shell writes",
     envVarsRequired: [],
     defaultOptions: { enforcePlanBeforeEdit: true },
   },
@@ -103,8 +103,8 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
     shortLabel: "/goal Mode",
     category: "execution",
     description:
-      "Autonomous persistence loop: adds `goal_checkpoint` and uses Pi follow-up turns so the agent keeps auditing edge cases until every requirement is verified.",
-    effectSummary: "Auto-continues until `goal_checkpoint` verified",
+      "Adds `goal_checkpoint` and a bounded number of follow-up nudges if the agent finishes before recording completion. A checkpoint is self-reported; the independent grader remains authoritative.",
+    effectSummary: "Bounded follow-up nudges; checkpoint is self-reported",
     envVarsRequired: [],
     defaultOptions: { maxFollowUps: 2 },
   },
@@ -114,10 +114,10 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
     shortLabel: "Parallel Tools",
     category: "execution",
     description:
-      "Switches Pi core from sequential tool execution to concurrent batching for independent reads, searches, and inspections.",
+      "Switches Pi core from sequential tool execution to concurrent tool batches. Pi manages concurrency; no custom worker count is enforced.",
     effectSummary: "Agent toolExecution: 'parallel'",
     envVarsRequired: [],
-    defaultOptions: { maxConcurrent: 4 },
+    defaultOptions: {},
     changesExecutionMode: "parallel",
   },
   code_search: {
@@ -208,7 +208,7 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
       "Adds `docs_fetch` and `docs_search` via Firecrawl to scrape JS-rendered external specs and API docs into clean Markdown.",
     effectSummary: "Scrapes live external docs via Firecrawl",
     envVarsRequired: ["FIRECRAWL_API_KEY"],
-    defaultOptions: { maxChars: 12000 },
+    defaultOptions: { maxChars: 12000, searchLimit: 4 },
   },
   supermemory: {
     id: "supermemory",
@@ -223,6 +223,97 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
     defaultOptions: { namespaceScope: "experiment", topK: 5 },
   },
 };
+
+/** Only options consumed by the actual runner should appear here. */
+export interface NumericModuleOption {
+  label: string;
+  description: string;
+  min: number;
+  max: number;
+  step: number;
+  unit?: string;
+}
+
+export const EDITABLE_MODULE_OPTIONS: Partial<Record<ModuleId, Record<string, NumericModuleOption>>> = {
+  goal_mode: {
+    maxFollowUps: { label: "Follow-up nudges", description: "Maximum extra verification nudges before the run stops, within the overall turn budget.", min: 0, max: 5, step: 1 },
+  },
+  code_search: {
+    maxMatches: { label: "Grep match limit", description: "Maximum matching lines returned by grep_files per call.", min: 10, max: 120, step: 10 },
+  },
+  context_compaction: {
+    keepRecentTurns: { label: "Recent turns to preserve", description: "Keep this many recent message groups; older groups are dropped. The latest group remains intact.", min: 1, max: 12, step: 1 },
+    maxToolResultChars: { label: "Older tool result limit", description: "Maximum text kept per retained older tool-result block, plus a compaction marker.", min: 400, max: 8000, step: 100, unit: "chars" },
+  },
+  anchor_browser: {
+    viewportWidth: { label: "Viewport width", description: "Real Chromium CSS viewport width on Anchor Browser.", min: 320, max: 1920, step: 1, unit: "px" },
+    viewportHeight: { label: "Viewport height", description: "Real Chromium CSS viewport height on Anchor Browser.", min: 320, max: 1440, step: 1, unit: "px" },
+  },
+  firecrawl_docs: {
+    maxChars: { label: "Fetched document limit", description: "Maximum Markdown characters returned by docs_fetch.", min: 1000, max: 16000, step: 500, unit: "chars" },
+    searchLimit: { label: "Search result limit", description: "Maximum external documentation results returned by docs_search.", min: 1, max: 8, step: 1 },
+  },
+  supermemory: {
+    topK: { label: "Memory retrieval limit", description: "Maximum memory entries requested per search; the agent may request fewer.", min: 1, max: 10, step: 1 },
+  },
+};
+
+function optionObject(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid module options.");
+  return input as Record<string, unknown>;
+}
+
+/** Shared by launch and portable export; default older saved configs safely. */
+export function validateModuleOptions(
+  enabled: readonly ModuleId[],
+  input: unknown = {},
+): HarnessConfig["moduleOptions"] {
+  const raw = optionObject(input);
+  for (const id of Object.keys(raw)) {
+    if (!enabled.includes(id as ModuleId)) throw new Error("Unknown or inactive module options.");
+  }
+  const values: HarnessConfig["moduleOptions"] = {};
+  for (const id of enabled) {
+    const defaults = MODULE_REGISTRY[id].defaultOptions;
+    const overrides = Object.hasOwn(raw, id) ? optionObject(raw[id]) : {};
+    const result = { ...defaults };
+    for (const [key, value] of Object.entries(overrides)) {
+      // Older saves included an unenforced parallelism number. Accept only its
+      // historical default and do not export it as a runtime setting.
+      if (id === "parallel_tools" && key === "maxConcurrent" && value === 4) continue;
+      if (!Object.hasOwn(defaults, key)) throw new Error("Unsupported module option.");
+      const editable = EDITABLE_MODULE_OPTIONS[id]?.[key];
+      if (!editable) {
+        if (value !== defaults[key]) throw new Error("Module option is fixed and cannot be changed.");
+        continue;
+      }
+      if (typeof value !== "number" || !Number.isInteger(value) || value < editable.min || value > editable.max) {
+        throw new Error(`${MODULE_REGISTRY[id].shortLabel}: ${editable.label} must be an integer between ${editable.min} and ${editable.max}.`);
+      }
+      result[key] = value;
+    }
+    values[id] = result;
+  }
+  return values;
+}
+
+/** Runtime accessor also checks range when invoked from an imported CLI config. */
+export function moduleOptionNumber(harness: HarnessConfig, id: ModuleId, key: string): number {
+  const schema = EDITABLE_MODULE_OPTIONS[id]?.[key];
+  const fallback = MODULE_REGISTRY[id].defaultOptions[key];
+  if (!schema || typeof fallback !== "number") throw new Error("Unsupported numeric module option.");
+  const value = harness.moduleOptions[id]?.[key] ?? fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < schema.min || value > schema.max) {
+    throw new Error(`Invalid ${MODULE_REGISTRY[id].shortLabel} option: ${schema.label}.`);
+  }
+  return value;
+}
+
+export function capRequestedResults(requested: number | undefined, max: number): number {
+  return typeof requested === "number" && Number.isFinite(requested)
+    ? Math.min(max, Math.max(1, Math.floor(requested)))
+    : max;
+}
 
 export const MODULE_LIST: ModuleDefinition[] = Object.values(MODULE_REGISTRY);
 

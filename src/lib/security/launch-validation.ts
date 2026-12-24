@@ -1,5 +1,5 @@
 import type { CustomTaskInput, HarnessConfig, MemoryMode, SandboxBackend } from "@/lib/types/harness";
-import { MODULE_REGISTRY, PROVIDER_MODELS } from "@/lib/modules/registry";
+import { MODULE_REGISTRY, PROVIDER_MODELS, validateModuleOptions } from "@/lib/modules/registry";
 import { getTaskBySlug } from "@/lib/challenges/catalog";
 import { allowLocalBackend } from "./operator-session";
 import { type ProviderKeys, requestKeyForProvider, validateProviderKeys } from "./provider-keys";
@@ -53,10 +53,7 @@ export function validateHarness(input: unknown, providerKeys?: ProviderKeys): Ha
   if (!Array.isArray(raw.enabledModules) || raw.enabledModules.length > Object.keys(MODULE_REGISTRY).length) throw new Error("Invalid module list.");
   const moduleIds = Object.keys(MODULE_REGISTRY) as HarnessConfig["enabledModules"];
   const enabledModules = Array.from(new Set(raw.enabledModules.map((m) => oneOf(m, moduleIds, "module ID"))));
-  // The runtime currently uses fixed module policies. Restrict persisted values
-  // to the registry's defaults instead of accepting arbitrary executable strings.
-  const moduleOptions: HarnessConfig["moduleOptions"] = {};
-  for (const id of enabledModules) moduleOptions[id] = { ...MODULE_REGISTRY[id].defaultOptions };
+  const moduleOptions = validateModuleOptions(enabledModules, raw.moduleOptions);
   const slug = string(raw.slug, "harness slug", 80)!;
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(slug)) throw new Error("Harness slug contains unsupported characters.");
   return {

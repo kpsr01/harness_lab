@@ -37,7 +37,7 @@ function redactPublicText(value: string): string {
 }
 
 function omitExperimentCapabilities(exp: Doc<"experiments">) {
-  const { readToken: _readToken, ...rest } = exp;
+  const { readToken: _readToken, guestOwnerId: _owner, ...rest } = exp;
   if (!isPublicDemo(exp)) return rest;
   return {
     ...rest,
@@ -170,6 +170,13 @@ const evaluationArg = v.object({
   ),
 });
 
+function stableValue(value:unknown):string {
+  if(value&&typeof value==="object"&&!Array.isArray(value))
+    return "{"+Object.entries(value).filter(([,v])=>v!==undefined).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>JSON.stringify(k)+":"+stableValue(v)).join(",")+"}";
+  if(Array.isArray(value)) return "["+value.map(stableValue).join(",")+"]";
+  return JSON.stringify(value);
+}
+
 export const upsertTask = mutation({
   args: {
     workerToken: workerTokenArg,
@@ -179,6 +186,8 @@ export const upsertTask = mutation({
       v.literal("react-ui-bugfix"),
       v.literal("docs-implementation"),
       v.literal("memory-followup"),
+      v.literal("backend-regression"),
+      v.literal("repo-navigation"),
       v.literal("custom"),
     ),
     difficulty: v.union(v.literal("intermediate"), v.literal("advanced")),
@@ -281,6 +290,8 @@ export const createExperimentWithRuns = mutation({
     readToken: v.optional(v.string()),
     baselinePreviewToken: v.optional(v.string()),
     challengerPreviewToken: v.optional(v.string()),
+    evolutionStudy: v.optional(v.object({ studyId:v.id("evolutionStudies"), index:v.number() })),
+    guestOwnerId: v.optional(v.string()),
   },
   returns: v.object({
     experimentId: v.id("experiments"),
@@ -293,6 +304,27 @@ export const createExperimentWithRuns = mutation({
     if (args.runMode !== "live") throw new Error("Replays must reference existing experiments.");
     if (!args.readToken || args.readToken.length < 32 || !args.baselinePreviewToken || !args.challengerPreviewToken) throw new Error("Missing experiment read capabilities.");
     if (args.publicDemo && args.taskSlug.startsWith("custom-")) throw new Error("Custom tasks cannot be published.");
+    if(args.guestOwnerId!==undefined && !/^[A-Za-z0-9_-]{32}$/.test(args.guestOwnerId)) throw new Error("Invalid visitor identity.");
+    const linkedStudy = args.evolutionStudy ? await ctx.db.get("evolutionStudies",args.evolutionStudy.studyId) : null;
+    const linkedTrial = args.evolutionStudy && linkedStudy ? linkedStudy.trials[args.evolutionStudy.index] : undefined;
+    if(args.evolutionStudy){
+      if(!linkedStudy||linkedStudy.status!=="running"||args.evolutionStudy.index!==linkedStudy.trials.length-1||
+        linkedTrial?.status!=="reserved"||!linkedTrial.startedAt||linkedTrial.experimentId||
+        !linkedTrial.candidateFingerprint||linkedTrial.dispatchDeadline<=now||args.publicDemo||args.memoryMode!=="cold"||args.sandboxBackend!=="daytona")
+        throw new Error("Evolution reservation is stale or cancelled.");
+      const frozen=linkedTrial.kind==="training"?linkedStudy.training:linkedStudy.holdout;
+      if(args.taskSlug!==frozen.slug||args.snapshotHash!==frozen.snapshotHash||args.baseCommit!==frozen.baseCommit||args.evaluatorVersion!==frozen.evaluatorVersion)
+        throw new Error("Evolution task snapshot mismatch.");
+      // The server worker is authorized but must still use the exactly reserved immutable configs.
+      for(const [id,json] of [[args.baselineHarnessId,linkedTrial.baselineJson],[args.challengerHarnessId,linkedTrial.candidateJson]] as const){
+        const saved=await ctx.db.get("harnesses",id), expected=json?JSON.parse(json):null;
+        if(!saved||!expected||saved.name!==expected.name||saved.slug!==expected.slug||saved.version!==expected.version||
+          saved.systemPrompt!==expected.systemPrompt||JSON.stringify(saved.enabledModules)!==JSON.stringify(expected.enabledModules)||
+          stableValue(saved.model)!==stableValue(expected.model)||stableValue(saved.budgets)!==stableValue(expected.budgets)||
+          saved.toolExecutionMode!==expected.toolExecutionMode||saved.moduleOptionsJson!==JSON.stringify(expected.moduleOptions))
+          throw new Error("Evolution harness reservation mismatch.");
+      }
+    }
     const active = [
       ...await ctx.db.query("experiments").withIndex("by_status", q => q.eq("status", "queued")).order("desc").take(50),
       ...await ctx.db.query("experiments").withIndex("by_status", q => q.eq("status", "running")).order("desc").take(50),
@@ -318,6 +350,7 @@ export const createExperimentWithRuns = mutation({
       orchestratorNote: args.orchestratorNote,
       publicDemo: args.publicDemo === true,
       readToken: args.readToken,
+      guestOwnerId: linkedStudy?.guestOwnerId ?? args.guestOwnerId,
       leaseExpiresAt,
       createdAt: now,
     });
@@ -363,6 +396,11 @@ export const createExperimentWithRuns = mutation({
       changedFiles: [],
     });
 
+    if(linkedStudy && linkedTrial && args.evolutionStudy){
+      const trials=[...linkedStudy.trials];
+      trials[args.evolutionStudy.index]={...linkedTrial,status:"running",experimentId,readToken:args.readToken};
+      await ctx.db.patch("evolutionStudies",linkedStudy._id,{trials,updatedAt:now});
+    }
     await ctx.scheduler.runAt(leaseExpiresAt, internal.experiments.expireExperiment, { experimentId });
     return { experimentId, baselineRunId, challengerRunId };
   },
@@ -509,11 +547,12 @@ export const recordMemorySnapshot = mutation({
 });
 
 export const requestCancellation = mutation({
-  args: { workerToken: workerTokenArg, experimentId: v.id("experiments") },
+  args: { workerToken: workerTokenArg, experimentId: v.id("experiments"), operator:v.optional(v.boolean()), guestOwnerId:v.optional(v.string()) },
   handler: async (ctx, args) => {
     requireWorkerToken(args.workerToken);
     const exp = await ctx.db.get("experiments", args.experimentId);
     if (!exp || !["queued", "running"].includes(exp.status)) return false;
+    if (args.operator !== true && (!args.guestOwnerId || exp.guestOwnerId !== args.guestOwnerId)) return false;
     if (!exp.cancelRequestedAt) await ctx.db.patch("experiments", exp._id, { cancelRequestedAt: Date.now() });
     return true;
   },
@@ -556,14 +595,24 @@ export const listRecentExperiments = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const cap = Math.max(1, Math.min(Math.floor(args.limit ?? 20), 50));
-    const experiments = await ctx.db
-      .query("experiments")
-      .withIndex("by_createdAt")
-      .order("desc")
-      .take(100);
-
+    // New private optimization trials should not crowd out judge-facing
+    // records. Query the public index directly and add only reviewed legacy
+    // IDs, never scan the latest private records to find public ones.
+    const published = await ctx.db.query("experiments")
+      .withIndex("by_public_createdAt", q => q.eq("publicDemo", true))
+      .order("desc").take(cap);
+    const legacyIds = process.env.HARNESS_LAB_PUBLIC_LEGACY_IDS === undefined
+      ? Array.from(reviewedLegacyIds)
+      : process.env.HARNESS_LAB_PUBLIC_LEGACY_IDS.split(",").map(id=>id.trim()).filter(Boolean).slice(0,50);
+    const legacy = await Promise.all(legacyIds.map(id => {
+      const normalized = ctx.db.normalizeId("experiments", id);
+      return normalized ? ctx.db.get("experiments", normalized) : null;
+    }));
+    const byId = new Map<string, Doc<"experiments">>();
+    for (const exp of [...published, ...legacy]) if (exp && isPublicDemo(exp)) byId.set(exp._id, exp);
+    const experiments = Array.from(byId.values()).sort((a,b) => b.createdAt-a.createdAt).slice(0,cap);
     return await Promise.all(
-      experiments.filter(isPublicDemo).slice(0, cap).map(async (exp) => {
+      experiments.map(async (exp) => {
         const runs = await ctx.db
           .query("runs")
           .withIndex("by_experiment", (q) => q.eq("experimentId", exp._id))
@@ -593,21 +642,27 @@ export const getExperimentLiveState = query({
     const baselineRun = runs.find((r) => r.role === "baseline") ?? null;
     const challengerRun = runs.find((r) => r.role === "challenger") ?? null;
 
-    const baselineEvents = baselineRun
-      ? await ctx.db
-          .query("runEvents")
-          .withIndex("by_run_seq", (q) => q.eq("runId", baselineRun._id))
-          .order("asc")
-          .take(250)
-      : [];
-
-    const challengerEvents = challengerRun
-      ? await ctx.db
-          .query("runEvents")
-          .withIndex("by_run_seq", (q) => q.eq("runId", challengerRun._id))
-          .order("asc")
-          .take(250)
-      : [];
+    // Subscribe to the latest window so long-running experiments never appear
+    // to freeze once they pass the first 250 events. Older windows remain
+    // available through a separately authorized, bounded query.
+    const recentEvents = async (run: Doc<"runs"> | null) => {
+      const rows = run
+        ? await ctx.db.query("runEvents")
+          .withIndex("by_run_seq", q => q.eq("runId", run._id))
+          .order("desc").take(251)
+        : [];
+      const latest = rows.slice(0, 250).reverse();
+      return {
+        events: latest.map(ev => publicEvent(ev, publicRead)),
+        window: {
+          hasOlder: rows.length > 250,
+          oldestSeq: latest[0]?.seq ?? null,
+          newestSeq: latest.at(-1)?.seq ?? null,
+        },
+      };
+    };
+    const baselineWindow = await recentEvents(baselineRun);
+    const challengerWindow = await recentEvents(challengerRun);
 
     const memoryOps = await ctx.db
       .query("memorySnapshots")
@@ -621,9 +676,47 @@ export const getExperimentLiveState = query({
       challengerRun: omitRunCapabilities(challengerRun, publicRead),
       baselineHarness: publicHarness(await ctx.db.get("harnesses", experiment.baselineHarnessId), publicRead),
       challengerHarness: publicHarness(await ctx.db.get("harnesses", experiment.challengerHarnessId), publicRead),
-      baselineEvents: baselineEvents.map(ev => publicEvent(ev, publicRead)),
-      challengerEvents: challengerEvents.map(ev => publicEvent(ev, publicRead)),
+      baselineEvents: baselineWindow.events,
+      challengerEvents: challengerWindow.events,
+      baselineEventWindow: baselineWindow.window,
+      challengerEventWindow: challengerWindow.window,
       memoryOps: publicRead ? memoryOps.map(op => ({ ...op, summary: redactPublicText(op.summary) })) : memoryOps,
+    };
+  },
+});
+
+/** Read only earlier events from an experiment you can already access. This
+ * avoids loading a large trace into every reactive update. The cursor is an
+ * exclusive per-run sequence number; pass the oldest loaded one next. */
+export const getExperimentEventsPage = query({
+  args: {
+    experimentId: v.id("experiments"),
+    readToken: v.optional(v.string()),
+    role: v.union(v.literal("baseline"), v.literal("challenger")),
+    beforeSeq: v.optional(v.number()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const exp = await ctx.db.get("experiments", args.experimentId);
+    if (!exp || !canReadExperiment(exp, args.readToken)) return null;
+    const run = await ctx.db.query("runs").withIndex("by_experiment_role", q =>
+      q.eq("experimentId", exp._id).eq("role", args.role)).first();
+    if (!run) return { events: [], hasOlder: false, nextBeforeSeq: null };
+    const cap = Math.max(1, Math.min(Math.floor(args.limit ?? 100), 100));
+    const cursor = args.beforeSeq;
+    if (cursor !== undefined && (!Number.isSafeInteger(cursor) || cursor < 0)) {
+      throw new Error("Invalid trace cursor.");
+    }
+    const rows = await ctx.db.query("runEvents")
+      .withIndex("by_run_seq", q => cursor === undefined
+        ? q.eq("runId", run._id)
+        : q.eq("runId", run._id).lt("seq", cursor))
+      .order("desc").take(cap + 1);
+    const selected = rows.slice(0, cap);
+    return {
+      events: selected.reverse().map(ev => publicEvent(ev, isPublicDemo(exp))),
+      hasOlder: rows.length > cap,
+      nextBeforeSeq: rows.length > cap ? selected[0]?.seq ?? null : null,
     };
   },
 });

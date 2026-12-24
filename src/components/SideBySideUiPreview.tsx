@@ -527,7 +527,8 @@ export function SideBySideUiPreview({
   );
 
   const hasRenderableUi = useMemo(() => {
-    if (taskSlug === "react-kanban-bugfix") return true;
+    if (taskSlug === "react-kanban-bugfix") return Boolean(baseSnap?.files || chalSnap?.files);
+    if (taskSlug !== "custom") return false;
     const hasHtml = (files?: Record<string, string>) =>
       Boolean(
         files &&
@@ -568,9 +569,9 @@ export function SideBySideUiPreview({
       }
       return manualView;
     }
-    if (hasRenderableUi) return "ui";
+    if (hasRenderableUi && taskSlug === "react-kanban-bugfix") return "ui";
     return defaultNonUiView;
-  }, [manualView, hasRenderableUi, defaultNonUiView]);
+  }, [manualView, hasRenderableUi, defaultNonUiView, taskSlug]);
 
   const kanbanDeltas = useMemo(
     () =>
@@ -628,14 +629,14 @@ export function SideBySideUiPreview({
           <h2 style={{ margin: 0, fontSize: 15 }}>
             {hasRenderableUi
               ? "Side-by-Side Live UI Render"
-              : "Side-by-Side Live Sandbox Workspace"}
+              : "Side-by-side code & workspace"}
           </h2>
           <span className={`badge ${isEitherRunning ? "badge-emerald" : ""}`}>
             {isEitherRunning
               ? "Streaming live"
               : hasRenderableUi
                 ? "Interactive UI"
-                : "Live sandbox snapshot"}
+                : "Captured workspace snapshot"}
           </span>
           {crossHarnessDiff && crossHarnessDiff.diffFileCount > 0 && (
             <span className="badge badge-cyan mono">

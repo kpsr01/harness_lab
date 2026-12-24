@@ -10,6 +10,8 @@ import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { googleProvider } from "@earendil-works/pi-ai/providers/google";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
+import { measureContext, providerUsage, serializedBytes, totalContextBytes, type ContextTelemetry } from "@/lib/analysis/context-microscope";
+import { capRequestedResults, moduleOptionNumber } from "@/lib/modules/registry";
 import { inspectUrlWithAnchorBrowser } from "@/lib/partners/anchorbrowser";
 import {
   fetchDocsWithFirecrawl,
@@ -81,7 +83,7 @@ function buildEffectiveSystemPrompt(
 
   if (enabled.has("plan_mode")) {
     parts.push(
-      "Module active (Plan Mode): You MUST call the `plan` tool first with your root-cause diagnosis, target files, and verification checklist. File edits (`write`, `edit`, `batch_edit`) are blocked until a plan is recorded.",
+      "Module active (Plan Mode): You MUST call the `plan` tool first with your root-cause diagnosis, target files, and verification checklist. The direct edit tools (`write`, `edit`, `batch_edit`) are blocked until a plan is recorded. Do not use shell commands to bypass that workflow.",
     );
   }
   if (enabled.has("goal_mode")) {
@@ -321,6 +323,7 @@ interface HarnessRuntimeFlags {
 }
 
 function buildOptionalModuleTools(options: {
+  harness: HarnessConfig;
   enabledModules: Set<ModuleId>;
   sandbox: SandboxSession;
   livePreviewUrl?: string;
@@ -333,6 +336,7 @@ function buildOptionalModuleTools(options: {
 }): AgentTool<any, any>[] {
   const tools: AgentTool<any, any>[] = [];
   const {
+    harness,
     enabledModules,
     sandbox,
     livePreviewUrl,
@@ -430,6 +434,7 @@ function buildOptionalModuleTools(options: {
   }
 
   if (enabledModules.has("code_search")) {
+    const maxMatches = moduleOptionNumber(harness, "code_search", "maxMatches");
     const findParams = obj({
       contains: opt(str({ description: "Optional substring filter on file paths." })),
     });
@@ -483,14 +488,14 @@ function buildOptionalModuleTools(options: {
           for (let i = 0; i < lines.length; i++) {
             if (regex.test(lines[i])) {
               hits.push(`${rel}:${i + 1}: ${lines[i].trim()}`);
-              if (hits.length >= 60) break;
+              if (hits.length >= maxMatches) break;
             }
           }
-          if (hits.length >= 60) break;
+          if (hits.length >= maxMatches) break;
         }
         return {
           content: [{ type: "text", text: hits.join("\n") || "(no matches found)" }],
-          details: { matches: hits.length },
+          details: { matches: hits.length, matchLimit: maxMatches },
         };
       },
     };
@@ -623,9 +628,10 @@ function buildOptionalModuleTools(options: {
   }
 
   if (enabledModules.has("supermemory")) {
+    const topK = moduleOptionNumber(harness, "supermemory", "topK");
     const searchParams = obj({
       query: str({ description: "Query to search isolated project memory." }),
-      limit: opt(num({ description: "Max memory results (default 5)." })),
+      limit: opt(num({ description: `Max memory results (configured limit: ${topK}).` })),
     });
     const saveParams = obj({
       note: str({ description: "Project convention or insight to store." }),
@@ -653,7 +659,7 @@ function buildOptionalModuleTools(options: {
         }
         const adapter = createSupermemoryAdapter(memoryNamespace);
         const results = await tracePartnerCall("supermemory.search", "supermemory", () =>
-          adapter.search(params.query, params.limit ?? 5),
+          adapter.search(params.query, capRequestedResults(params.limit, topK)),
         );
         emit({
           kind: "memory",
@@ -762,7 +768,11 @@ function buildOptionalModuleTools(options: {
           const result = await tracePartnerCall(
             "anchorbrowser.inspect",
             "anchorbrowser",
-            () => inspectUrlWithAnchorBrowser({ url: targetUrl, task: params.task }),
+            () => inspectUrlWithAnchorBrowser({
+              url: targetUrl, task: params.task,
+              viewportWidth: moduleOptionNumber(harness, "anchor_browser", "viewportWidth"),
+              viewportHeight: moduleOptionNumber(harness, "anchor_browser", "viewportHeight"),
+            }),
           );
           emit({
             kind: "browser",
@@ -809,7 +819,7 @@ function buildOptionalModuleTools(options: {
       async execute(_id, params) {
         try {
           const res = await tracePartnerCall("firecrawl.scrape", "firecrawl", () =>
-            fetchDocsWithFirecrawl(params.url, 12000),
+            fetchDocsWithFirecrawl(params.url, moduleOptionNumber(harness, "firecrawl_docs", "maxChars")),
           );
           emit({
             kind: "docs",
@@ -845,7 +855,7 @@ function buildOptionalModuleTools(options: {
       async execute(_id, params) {
         try {
           const results = await tracePartnerCall("firecrawl.search", "firecrawl", () =>
-            searchDocsWithFirecrawl(params.query, 4),
+            searchDocsWithFirecrawl(params.query, moduleOptionNumber(harness, "firecrawl_docs", "searchLimit")),
           );
           emit({
             kind: "docs",
@@ -961,6 +971,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     options.memoryNamespace ?? `exp:${options.experimentId}:${options.role}`;
 
   let modelCalls = 0;
+  let dispatchedTurn = 0;
   let toolCalls = 0;
   let goalFollowUpsIssued = 0;
   let inputTokens: number | null = null;
@@ -990,6 +1001,10 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
       ...payload, title: sanitize(payload.title), detail: sanitize(payload.detail),
       ...(payload.payloadJson === undefined ? {} : { payloadJson: sanitize(payload.payloadJson) }),
     })).catch(() => {});
+  };
+
+  const emitContext = (data: ContextTelemetry, title: string, detail: string) => {
+    safeEmit({ kind: "lifecycle", title, detail, payloadJson: JSON.stringify(data) });
   };
 
   const safeFileChanged = (relPath: string) => {
@@ -1046,6 +1061,13 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     // Reserve before dispatch; only reconcile when the provider reports usage.
     guardedModelSpendUsd += estimate;
     pendingModelEstimateUsd = estimate;
+    dispatchedTurn += 1;
+    const contextBytes = measureContext(context);
+    emitContext(
+      { type: "context.v1.request", turn: dispatchedTurn, bytes: contextBytes, messages: context.messages.length },
+      `Context request · turn ${dispatchedTurn}`,
+      `${totalContextBytes(contextBytes).toLocaleString()} local serialized bytes · ${context.messages.length} messages`,
+    );
     return streamFn(requestModel, context, {
       ...streamOptions,
       ...(options.providerKey ? { apiKey: options.providerKey } : {}),
@@ -1059,6 +1081,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
   const tools: AgentTool<any, any>[] = [
     ...buildCoreTools(options.sandbox, safeEmit, readFiles, safeFileChanged),
     ...buildOptionalModuleTools({
+      harness: options.harness,
       enabledModules,
       sandbox: options.sandbox,
       livePreviewUrl: options.livePreviewUrl,
@@ -1079,8 +1102,20 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
   const maxToolCalls = options.harness.budgets.maxToolCalls;
 
   const compactContext = enabledModules.has("context_compaction")
-    ? async (messages: AgentMessage[]): Promise<AgentMessage[]> =>
-        compactMessagesSafely(messages, 6, 3200)
+    ? async (messages: AgentMessage[]): Promise<AgentMessage[]> => {
+        const compacted = compactMessagesSafely(
+          messages,
+          moduleOptionNumber(options.harness, "context_compaction", "keepRecentTurns"),
+          moduleOptionNumber(options.harness, "context_compaction", "maxToolResultChars"),
+        );
+        emitContext({
+          type: "context.v1.compaction", turn: dispatchedTurn + 1,
+          beforeBytes: serializedBytes(messages),
+          afterBytes: serializedBytes(compacted),
+          beforeMessages: messages.length, afterMessages: compacted.length,
+        }, `Context compaction · turn ${dispatchedTurn + 1}`, "Measured local transcript before and after compaction.");
+        return compacted;
+      }
     : undefined;
 
   const agent = new Agent({
@@ -1176,7 +1211,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
         enabledModules.has("goal_mode") &&
         turn.toolResults.length === 0 &&
         !flags.goalVerified &&
-        goalFollowUpsIssued < 2 &&
+        goalFollowUpsIssued < moduleOptionNumber(options.harness, "goal_mode", "maxFollowUps") &&
         modelCalls < maxTurns - 1 &&
         toolCalls < maxToolCalls - 2
       ) {
@@ -1214,6 +1249,12 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     if (event.type === "message_end" && event.message.role === "assistant") {
       modelCalls += 1;
       const usage = event.message.usage;
+      // A synthetic assistant error may be emitted before a request is
+      // dispatched. Do not attach that error's usage to a previous turn.
+      if (dispatchedTurn === modelCalls && dispatchedTurn > 0) {
+        emitContext(providerUsage(dispatchedTurn, event.message.stopReason === "error" || event.message.stopReason === "aborted" ? undefined : usage),
+          `Context usage · turn ${dispatchedTurn}`, "Provider-reported token counts where available.");
+      }
       if (usage) {
         const turnInput =
           (typeof usage.input === "number" ? usage.input : 0) +

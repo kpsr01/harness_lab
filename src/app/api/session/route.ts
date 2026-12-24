@@ -9,10 +9,17 @@ import {
   verifyOperatorToken,
 } from "@/lib/security/operator-session";
 
+import { attachGuestCookie, guestOwnerId, makeGuestCookie } from "@/lib/security/guest-session";
+
 export const dynamic = "force-dynamic";
 
 export function GET(request: Request) {
-  return NextResponse.json(operatorSessionStatus(request), { headers: { "Cache-Control": "no-store" } });
+  const existingGuest = guestOwnerId(request);
+  const guestCookie = existingGuest ? undefined : makeGuestCookie();
+  const admin = operatorSessionStatus(request);
+  const response = NextResponse.json({...admin, required:false, adminRequired:admin.required, guestReady: Boolean(existingGuest || guestCookie)}, { headers: { "Cache-Control": "no-store" } });
+  if(guestCookie) attachGuestCookie(response,guestCookie);
+  return response;
 }
 
 export async function POST(request: Request) {

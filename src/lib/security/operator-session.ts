@@ -67,10 +67,10 @@ export function isSameOrigin(request: Request): boolean {
 export function requireOperator(request: Request): NextResponse | null {
   if (!isSameOrigin(request)) return NextResponse.json({ error: "Cross-origin action is not allowed." }, { status: 403 });
   if (isOperatorRequired() && !accessToken()) {
-    return NextResponse.json({ error: "Live operator access has not been configured. Saved demo runs remain available." }, { status: 503 });
+    return NextResponse.json({ error: "Optional administrator access has not been configured." }, { status: 503 });
   }
   if (!isOperatorAuthenticated(request)) {
-    return NextResponse.json({ error: "Sign in as an operator to launch or cancel paid experiments." }, { status: 401 });
+    return NextResponse.json({ error: "Administrator access is required for this protected integration." }, { status: 401 });
   }
   return null;
 }

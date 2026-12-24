@@ -2,7 +2,7 @@
 
 import {
   ArrowRight, ArrowUpRight, BookOpen, BrainCircuit, Check, Code2, FlaskConical,
-  GitFork, Globe, Layers3, LockKeyhole, Play, Plus, Scan, Settings2, ShieldCheck,
+  GitFork, Globe, Layers3, Play, Plus, Scan, Settings2, ShieldCheck,
   Terminal,
 } from "lucide-react";
 import type { ConfigDiffItem, HarnessConfig, ModuleId, PartnerReadiness, SandboxBackend } from "@/lib/types/harness";
@@ -90,7 +90,7 @@ function LaneBlueprint({ harness, role }: { harness: HarnessConfig; role: "basel
 export function ExperimentArena({
   tasks, selectedTaskSlug, baseline, challenger, partners, sandboxBackend, configDiff,
   recent, loading, launching, launchReady, authenticated, isolatedModule, publishDemo, onPublishDemo, onStudy, onChooseTask, onToggleModule,
-  onIsolateModule, onLaunch, onConfigure, onModelKeys, onAccess, onOpenExperiment, onHistory, onPartners,
+  onIsolateModule, onLaunch, onConfigure, onModelKeys, onOpenExperiment, onHistory, onPartners, onEvolution,
 }: {
   tasks: ArenaTask[];
   selectedTaskSlug: string;
@@ -114,10 +114,10 @@ export function ExperimentArena({
   onLaunch: () => void;
   onConfigure: () => void;
   onModelKeys: () => void;
-  onAccess: () => void;
   onOpenExperiment: (id: string) => void;
   onHistory: () => void;
   onPartners: () => void;
+  onEvolution: () => void;
 }) {
   const activeTask = tasks.find((task) => task.slug === selectedTaskSlug);
   const completedLive = recent.filter((experiment) => experiment.runMode === "live" && experiment.status === "completed" && experiment.baselineRun?.status === "completed" && experiment.challengerRun?.status === "completed" && hasCompleteGrade(experiment.baselineRun.evaluation) && hasCompleteGrade(experiment.challengerRun.evaluation));
@@ -141,6 +141,7 @@ export function ExperimentArena({
           <div className="research-intro-actions">
             {latest ? <button type="button" className="research-primary" onClick={() => onOpenExperiment(latest._id)}><Play size={16} fill="currentColor" /> Inspect a real run <ArrowUpRight size={15} /></button> : <button type="button" className="research-primary" onClick={onConfigure}>Build an experiment <ArrowRight size={16} /></button>}
             <button type="button" className="research-text-button" onClick={onConfigure}><Settings2 size={16} /> Advanced setup</button>
+            <button type="button" className="research-text-button" onClick={onEvolution}><GitFork size={16}/> Evolution lab <ArrowRight size={14}/></button>
           </div>
         </div>
         <div className="research-proof">
@@ -158,6 +159,7 @@ export function ExperimentArena({
           </div>}
         </div>
       </section>
+      <section className="research-evolution-banner"><div><span className="research-label">New / Controlled optimization</span><h2>Find the harness that wins.</h2><p>Let the lab test modules one by one, retain only proven improvements, and validate the champion on a separate coding task.</p></div><button type="button" className="research-primary" onClick={onEvolution}><GitFork size={16}/> Open Evolution Lab <ArrowRight size={14}/></button></section>
 
       <section className="research-bench" aria-labelledby="bench-heading">
         <header className="research-section-head"><div><span className="research-label">Workbench / New experiment</span><h2 id="bench-heading">Build your comparison</h2></div><button type="button" className="research-text-button" onClick={onHistory}>Experiment history <ArrowUpRight size={14} /></button></header>
@@ -190,12 +192,12 @@ export function ExperimentArena({
                 <strong>{configDiff.length === 0 ? "Identical control" : `${configDiff.length} configuration difference${configDiff.length === 1 ? "" : "s"}`}</strong>
                 <span>{configDiff.length > 1 ? "Multi-variable comparison — isolate one layer for stronger evidence." : "Compare under the same experimental conditions."}</span>
               </div>
-              <button type="button" className="research-primary" disabled={launching || !activeTask || (authenticated && !launchReady)} onClick={authenticated ? onLaunch : onAccess}>
-                {authenticated ? <Play size={16} fill="currentColor" /> : <LockKeyhole size={16} />}
-                {launching ? "Provisioning…" : authenticated ? launchReady ? "Run comparison" : "Providers unavailable" : "Unlock live runs"}
+              <button type="button" className="research-primary" disabled={launching || !activeTask || !authenticated || !launchReady} onClick={onLaunch}>
+                <Play size={16} fill="currentColor" />
+                {launching ? "Provisioning…" : authenticated ? launchReady ? "Run comparison" : "Providers unavailable" : "Preparing guest session…"}
               </button>
             </div>
-            <div className="research-access-note">{authenticated ? <>Model budget cap per pair: <b>${(baseline.budgets.maxCostUsd + challenger.budgets.maxCostUsd).toFixed(2)}</b> (other provider and sandbox charges additional).</> : "Anyone can inspect published evidence. New runs require operator access."}</div>
+            <div className="research-access-note">{authenticated ? <>Live runs ready · model budget cap per pair: <b>${(baseline.budgets.maxCostUsd + challenger.budgets.maxCostUsd).toFixed(2)}</b> (other provider and sandbox charges additional).</> : "Guest sessions start automatically. No access token or sign-in is needed."}</div>
             {authenticated && <div className="research-study-controls">
               <label><input type="checkbox" checked={publishDemo} onChange={(e) => onPublishDemo(e.target.checked)} /> Publish this seeded comparison to public history</label>
               {isolatedModule && <div className="research-study-action">

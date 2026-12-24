@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   return NextResponse.json({
     partners: getPartnerReadinessList(),
+    evidenceEndpoint: "/api/readiness/evidence",
     providers: getModelProviderReadiness(),
     tasks: getSeededTasks().map((t) => ({
       slug: t.slug,

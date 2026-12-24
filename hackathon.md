@@ -2,15 +2,15 @@
 
 - **Project:** Harness Lab
 - **Event:** Build Break
-- **What it does:** Interactive coding-agent harness laboratory for designing, running, and independently evaluating Pi-core baseline vs. challenger agents side by side in isolated sandboxes with real-time Convex streaming.
+- **What it does:** Interactive coding-agent harness laboratory with live isolated paired experiments, measured context, and a durable evidence-guided module evolution loop validated on a separate frozen task.
 - **Live app:** https://harness-lab-plum.vercel.app
 - **Repo:** https://github.com/kpsr01/harness_lab
 - **Frontend:** Vercel
 - **Convex deployment:** https://colorful-narwhal-887.convex.cloud
 - **Components:** none
-- **Partner stack:** convex, workos, firecrawl, daytona, mastra, supermemory, sentry, instabox, anchorbrowser
+- **Partner stack:** convex, workos, firecrawl, daytona, mastra, supermemory, sentry, instabox, anchorbrowser, composio
 - **Convex features:** schema, tables, indexes, queries, protected mutations, internal mutations, scheduled functions, realtime queries
-- **Auth:** Other (signed HttpOnly operator session); optional WorkOS AuthKit allowlist (unconfigured in prod)
+- **Auth:** signed anonymous visitor sessions for normal workflows; optional admin token or WorkOS AuthKit for protected private integrations (rollout required)
 - **AI models:** claude-sonnet-5-6, claude-opus-5-6, claude-haiku-5-5, gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, gemini-helium, gemini-4-neon, gemini-3.8-flash (via @earendil-works/pi-ai; Anthropic claude-haiku-5-5 verified live post-upgrade; OpenAI and Gemini server keys unconfigured, BYOK validated without live paid calls)
 - **Started:** 2026-12-24T06:34:06Z
 - **Last updated:** 2026-12-24T11:32:50Z
@@ -26,6 +26,8 @@
 - **Sentry:** redacted error capture and partner tracing via `@sentry/nextjs`; inactive in production (`SENTRY_DSN` unset) (`src/lib/partners/sentry.ts`, `src/instrumentation.ts`)
 - **Instabox:** optional alternative VM sandbox adapter calling `api.instabox.sh/v1/machines`; off by default and unconfigured in production (`INSTABOX_API_KEY` unset) (`src/lib/partners/instabox.ts`, `src/lib/worker/experiment-worker.ts`)
 - **Anchor Browser:** `anchor_browser` module inspecting live run preview URLs (`/api/preview/[runId]`) via Anchor Browser REST session and code-execution APIs; configured in production with mocked contract coverage, updated deterministic inspection not live-verified post-upgrade (`src/lib/partners/anchorbrowser.ts`, `src/app/api/preview/[runId]/route.ts`, `src/lib/agent/pi-runner.ts`)
+
+- **Composio:** source includes optional documented read-only GitHub issue proxy scoped to an admin-approved connected account and allowlisted repositories. Local contract checks only; live credentials and real import not verified.
 
 ## Log
 
@@ -55,3 +57,8 @@ Reworked Harness Lab into an arena-first experiment workstation with Harness X-R
 
 ### 2026-12-24 - 2adb766
 Completed the coordinated preview and production rollout of PR #1 (`acf798f`) to `https://harness-lab-plum.vercel.app` and `https://colorful-narwhal-887.convex.cloud` with independent random `HARNESS_LAB_WORKER_TOKEN` (Convex + Vercel), `HARNESS_LAB_ACCESS_TOKEN` (Vercel only), and `HARNESS_LAB_APP_ORIGIN=https://harness-lab-plum.vercel.app`, keeping `HARNESS_LAB_ALLOW_LOCAL` unset and preserving existing provider credentials. Fixed three deployment blockers caught during rollout: scoped Vercel preview `CONVEX_DEPLOY_KEY` and `NEXT_PUBLIC_CONVEX_URL` to isolated Convex dev (`chatty-toucan-91.convex.cloud`), renamed `convex/worker-auth.ts` to `convex/workerAuth.ts` (`e49613a`) to satisfy Convex module path rules, and replaced `sandbox.fs.downloadFileStream` with serverless-safe `sandbox.fs.downloadFile` in `src/lib/partners/daytona.ts` (`2adb766`) after the first production smoke run caught a Vercel serverless streaming error during workspace export. Verified in production: signed-out arena homepage, curated public recorded demo and Harness X-Ray playback with zero console errors, `/api/readiness` (6/9 configured), anonymous launch/cancel and direct Convex mutation rejection, operator login/logout, `local-isolated` rejection, OpenAI/Gemini BYOK UI and server validation/redaction guards, debrief (`200`), and export (`200`). Observed live private Daytona + Anthropic + Mastra + Convex smoke run (`j570rvkay1sry9km3j2c8andgh8mqant`, `react-kanban-bugfix`, `claude-haiku-5-5`, Control vs `verification_loop`): both lanes passed 6/6 independent checks (4 functional/regression + 2 real Chromium browser checks via `kanban-grader@2.0.0` in credential-free Daytona grading VMs), Baseline 10.14s / \$0.001759 vs Challenger 10.40s / \$0.001913, with the private run isolated from public `listRecentExperiments`. Live post-upgrade runs for Supermemory, Anchor Browser, Firecrawl, WorkOS, Sentry, Instabox, and paid OpenAI/Gemini BYOK calls were not executed.
+
+### 2026-12-24 - Evolution Lab upgrade (source, deployment pending)
+Implemented a persisted Convex study scheduler with immutable initial harness, task/evaluator/runtime fingerprints, budget reservations, adaptive deterministic module selection from prior training observations, paired Mastra/Daytona execution, independent decisions and a frozen transfer evaluation. Public completed-study summaries expose only explicitly published seeded results and no private read capabilities. Added an arena-first Evolution Lab interface, actual lineage and Pareto visualizations, Context Microscope per-turn numeric telemetry with measured compaction and provider usage, validated editable module settings, trace paging and a public-history index, three frozen coding reproductions with 26 independent behavioral checks, and evidence-first comparison UI. Added automatic signed visitor sessions so judges can use comparisons, studies and AI debrief without a manually entered token; no extra guest daily quota, existing bounded experiment policies and worker authorization remain. Optional protected integrations still require admin access. Added dynamic public-only partner evidence and optional read-only Composio issue intake. See the updated deploy checklist, benchmark provenance and partner evidence docs. Do not claim a production evolution, new provider success or paid measurements until observed.
+
+Local verification: 93 tests passed (20 files), application and Convex TypeScript checks passed, and the Next.js production build succeeded. A local production HTTP smoke confirmed auto-issued guest sessions without an access token and guest requests reaching task/study validation. No new paid live experiments or full browser walkthrough were executed.

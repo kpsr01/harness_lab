@@ -67,6 +67,7 @@ export interface LiveEventDoc {
   title: string;
   detail: string;
   toolName?: string;
+  payloadJson?: string;
 }
 
 function formatDuration(ms: number): string {

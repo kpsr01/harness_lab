@@ -1,0 +1,9 @@
+{
+ "defaults":{"runtime":{"port":8080,"timeoutMs":5000},"deploy":{"regions":["us-east"],"dryRun":true},"server":{"port":3000,"host":"127.0.0.1"},"telemetry":{"enabled":true,"endpoint":null}},
+ "settings":{"runtime":{"timeoutMs":8000},"server":{"host":"localhost"}},
+ "profiles":{
+  "regional":{"settings":{"deploy":{"regions":["ap-south"]},"runtime":{"port":9090}}},
+  "prod":{"extends":"regional","settings":{"deploy":{"dryRun":false},"telemetry":{"enabled":false}}},
+  "edge":{"extends":"prod","settings":{"runtime":{"timeoutMs":0}}}
+ }
+}
