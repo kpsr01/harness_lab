@@ -1,0 +1,71 @@
+# Judge-facing production evidence
+
+[Live app](https://harness-lab-plum.vercel.app/) · [Published run history](https://harness-lab-plum.vercel.app/) · [Live partner evidence](https://harness-lab-plum.vercel.app/api/readiness/evidence)
+
+**The question:** What changes when only the harness changes? Start with Pi's four tools, keep the coding model, starting workspace and evaluator frozen, and test a single capability. Each score comes from independent checks rather than the agent claiming it completed a task.
+
+All new results below came from the publicly deployed app on `c5aa13e`, using Claude Haiku 5.5, temperature 0, thinking off, and max output 4096. Model estimates exclude sandbox/partner charges; latency is observed elapsed time, not a universal benchmark. The small number of runs supports a demo, not a statistically significant generalization.
+
+## 1. Memory: one module
+
+[Inspect the live recorded comparison](https://harness-lab-plum.vercel.app/?experiment=j57dwrwbsy7vaw17p4sct0hbn18mpxnk)
+
+| Lane | Checks | Time | Est. model cost |
+| --- | ---: | ---: | ---: |
+| Vanilla | 3/6 | 17.303s | $0.002615 |
+| + Supermemory | 6/6 | 15.346s | $0.002788 |
+
+The only changed variable was Supermemory. Warm mode used the explicitly labeled **synthetic prior-session archive** (three ADRs), not a real earlier agent run. Live adapter events record indexed and recalled ADRs, one search hit and a saved note. Baseline missed the history cap, monotonic revision and keyboard-shortcut conventions; challenger passed all three. Snapshot `5f3a07a9ca96a4477873391c57e5a67aee2edd484a63ba07dc263d4a76820439`, evaluator `kanban-memory-grader@2.0.0`.
+
+## 2. Documentation: repeat the same A/B three times
+
+Firecrawl is the sole module change. Each independent cold pair starts from the same frozen seed (snapshot `3b33dcd8d1d278ca18c362efc800d3cf8b31cb9abdd13d5f83c0bf6797fd612e`; `buildbreak-spec-grader@1.0.0`).
+
+| Pair | Checks control → variant | Time control → variant | Est. model cost control → variant | Successful retrieval operations |
+| --- | --- | --- | --- | ---: |
+| [1](https://harness-lab-plum.vercel.app/?experiment=j572m50jf4c7hh4x5b577h7rfs8mqnk5) | 2/6 → 6/6 | 15.988s → 47.306s | $0.002725 → $0.010200 | 11 |
+| [2](https://harness-lab-plum.vercel.app/?experiment=j574n0bwrq39w5a7y00g7zm4nx8mpv2m) | 2/6 → 6/6 | 19.757s → 42.537s | $0.002659 → $0.013364 | 13 |
+| [3](https://harness-lab-plum.vercel.app/?experiment=j575af8rb9cd6ks044vjp6w7058mpfxa) | 2/6 → 6/6 | 17.117s → 42.979s | $0.002730 → $0.012896 | 14 |
+
+**Aggregate:** vanilla 6/18 individual checks, 0/3 all-pass; Firecrawl 18/18, 3/3 all-pass. Median elapsed 17.117s → 42.979s (ranges 15.988–19.757s vs 42.537–47.306s); median estimated model cost $0.002725 → $0.012896. 38 successful real retrieval operations; no adapter error events. The added capability consistently improved correctness in these three comparable pairs at the cost of more time and model spend. No universal speed or cost improvement is claimed.
+
+## 3. Evolution: a training win that did not transfer
+
+[Open the actual published study](https://harness-lab-plum.vercel.app/?evolution=k1709zpkq1qbw7mt5wbm0qbpk18mqs61)
+
+Preselected cost objective, two allowed training mutations (code search, verification loop), then a separate held-out worker queue task. The rule accepts a module only with non-regressing independent correctness and material improvement (at least 10% in the selected metric when correctness ties). The module proposal logic is deterministic and uses training observations only.
+
+| Trial | Module | Checks control → variant | Time control → variant | Est. model cost control → variant | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| Training 1 | Code search | 10/10 → 10/10 | 26.101s → 22.556s | $0.004557 → $0.004346 | Rejected; 4.6% saving below threshold |
+| Training 2 | Verification loop | 10/10 → 10/10 | 30.996s → 22.418s | $0.005584 → $0.004273 | Accepted; 23.5% lower observed cost |
+| Holdout | Selected verification loop | 8/8 → 8/8 | 16.857s → 19.076s | $0.002838 → $0.003337 | Regressed; 17.6% higher observed cost |
+
+**Result:** The training champion did not demonstrate generalization. The public summary contains all trials and the holdout regression (no private run links or raw prompts). Total estimated model cost across the six runs: $0.024935; $0.60 model estimate was reserved, not spent. Training snapshot `49a5d60aaca69125009218027aa64726f16a24ecc13e6c29c3ba0dc10ae68d6f` (`config-grader@1.0.0`); holdout snapshot `db44c360e0aa25f827b20dc1e7ac1c15821f608fd06d60ef580a6cb65708ccad` (`queue-grader@1.0.0`).
+
+## 4. Negative control: Anchor Browser did not authenticate
+
+[Recorded Anchor-only pair](https://harness-lab-plum.vercel.app/?experiment=j579kg8t7q3tp5nj9sfthtfa9d8mqpcb)
+
+| Lane | Checks | Time | Est. model cost |
+| --- | ---: | ---: | ---: |
+| Vanilla | 6/6 | 11.812s | $0.002170 |
+| + Anchor Browser | 6/6 | 14.521s | $0.002601 |
+
+The challenger attempted the live inspection but the provider returned HTTP 401. It still passed the task through other tools. This is **failed provider verification**, not evidence Anchor Browser works. The failed operation remains public, and we did not repeat with rejected credentials. Snapshot `94cbeafa76e3d876b2262d01329c48db3e28a6845569177d0bb248a10d4d28bf`, evaluator `kanban-grader@2.0.0`.
+
+## 5. Partner evidence and reproduction
+
+- Convex: public read query and persisted paired/live study observations.
+- Daytona: completed, provisioned independent isolated workspaces and recorded grader results.
+- Mastra: workflow-completed events from real paired executions.
+- Firecrawl: real retrieval/tool results in the documentation studies.
+- Supermemory: real indexing, recall, search and save events from the warm seeded fixture.
+- Anchor Browser: configured but failed live verification (HTTP 401).
+- Sentry, WorkOS, Instabox, Composio: optional code paths, unconfigured in production; no claim of successful live use.
+
+Open [Harness Lab](https://harness-lab-plum.vercel.app/), choose a seeded task, keep the model equal, enable just one module, select Daytona and the appropriate memory mode, then run the comparison. In Experiment options, isolate one module to repeat a three-pair study. Evolution selects candidates from the small approved list and tests the champion on a separate unseen task.
+
+Five public A/B pairs plus three Evolution pairs = 16 actual isolated lane runs. Total observed estimated model cost $0.079683 (not a final bill).
+
+Run `npm run typecheck` and `npm test` for source validation. 95 tests passed. The grader source is public; this is an honest controlled demonstration, not a tamper-proof benchmark.
