@@ -354,39 +354,73 @@ async function executeSingleAgentRun(params: {
       task.workspaceDir,
     );
 
-    const captureUiSnapshot = async (): Promise<string | undefined> => {
-      if (!sandbox) return undefined;
-      try {
-        if (task.slug === "react-kanban-bugfix") {
-          const [boardJs, stylesCss] = await Promise.all([
-            sandbox.readFile("board.mjs").catch(() => ""),
-            sandbox.readFile("styles.css").catch(() => ""),
-          ]);
-          return JSON.stringify({
-            taskSlug: task.slug,
-            updatedAt: Date.now(),
-            files: { "board.mjs": boardJs, "styles.css": stylesCss },
-          });
-        }
-        if (task.category === "custom") {
-          const indexHtml = await sandbox.readFile("index.html").catch(() => "");
-          if (indexHtml.trim()) {
-            return JSON.stringify({
-              taskSlug: task.slug,
-              updatedAt: Date.now(),
-              files: { "index.html": indexHtml },
-            });
-          }
-        }
-      } catch {
-        return undefined;
+    const captureWorkspaceSnapshot = async (): Promise<{
+      uiSnapshotJson?: string;
+      changedFiles: string[];
+      diffPreview?: string;
+      hasHtmlPreview: boolean;
+    }> => {
+      if (!sandbox) {
+        return { changedFiles: [], hasHtmlPreview: false };
       }
-      return undefined;
+      try {
+        const allFiles = await sandbox.listFiles();
+        const filesMap: Record<string, string> = {};
+        const priorityFiles = [
+          "index.html",
+          "board.mjs",
+          "styles.css",
+          "spec-validator.mjs",
+          "history.mjs",
+        ];
+        const ordered = [
+          ...priorityFiles.filter((f) => allFiles.includes(f)),
+          ...allFiles.filter(
+            (f) =>
+              !priorityFiles.includes(f) &&
+              f !== "package.json" &&
+              f !== "package-lock.json" &&
+              f !== "TASK.md" &&
+              !f.startsWith("."),
+          ),
+        ].slice(0, 6);
+
+        for (const rel of ordered) {
+          const text = await sandbox.readFile(rel).catch(() => "");
+          filesMap[rel] = text.slice(0, 12_000);
+        }
+
+        const diffSummary = await sandbox.getDiffSummary().catch(() => ({
+          changedFiles: [] as string[],
+          unifiedDiff: "",
+        }));
+
+        const hasHtmlPreview =
+          task.slug === "react-kanban-bugfix" ||
+          Boolean(filesMap["index.html"]?.trim());
+
+        const uiSnapshotJson = JSON.stringify({
+          taskSlug: task.slug,
+          updatedAt: Date.now(),
+          files: filesMap,
+          changedFiles: diffSummary.changedFiles,
+          unifiedDiff: diffSummary.unifiedDiff.slice(0, 10_000),
+        });
+
+        return {
+          uiSnapshotJson,
+          changedFiles: diffSummary.changedFiles,
+          diffPreview: diffSummary.unifiedDiff,
+          hasHtmlPreview,
+        };
+      } catch {
+        return { changedFiles: [], hasHtmlPreview: false };
+      }
     };
 
-    const initialUiSnapshot = await captureUiSnapshot();
+    const initialSnap = await captureWorkspaceSnapshot();
     const livePreviewUrl =
-      initialUiSnapshot && params.appOrigin
+      initialSnap.hasHtmlPreview && params.appOrigin
         ? `${params.appOrigin}/api/preview/${runId}`
         : sandbox.previewUrl;
 
@@ -395,7 +429,7 @@ async function executeSingleAgentRun(params: {
       status: "running",
       sandboxId: sandbox.id,
       previewUrl: livePreviewUrl,
-      uiSnapshotJson: initialUiSnapshot,
+      uiSnapshotJson: initialSnap.uiSnapshotJson,
     });
 
     // Warm/Held-Out Supermemory Seeding (strictly isolated to this run's namespace)
@@ -472,13 +506,15 @@ async function executeSingleAgentRun(params: {
       onEvent: pushEvent,
       onMetricsUpdate: pushLiveMetrics,
       onFileChanged: async () => {
-        const snap = await captureUiSnapshot();
-        if (snap) {
+        const snap = await captureWorkspaceSnapshot();
+        if (snap.uiSnapshotJson) {
           await convex
             .mutation(api.experiments.updateRunState, {
               runId,
               status: "running",
-              uiSnapshotJson: snap,
+              uiSnapshotJson: snap.uiSnapshotJson,
+              changedFiles: snap.changedFiles,
+              diffPreview: snap.diffPreview,
             })
             .catch(() => {});
         }
@@ -526,10 +562,12 @@ async function executeSingleAgentRun(params: {
           : "Exporting workspace outside sandbox and running deterministic verification checks.",
     });
 
-    const [diffSummary, finalUiSnapshot] = await Promise.all([
-      sandbox.getDiffSummary(),
-      captureUiSnapshot(),
-    ]);
+    const finalSnap = await captureWorkspaceSnapshot();
+    const diffSummary = {
+      changedFiles: finalSnap.changedFiles,
+      unifiedDiff: finalSnap.diffPreview ?? "",
+    };
+    const finalUiSnapshot = finalSnap.uiSnapshotJson;
 
     let evaluation: EvaluationResult;
     if (task.category === "custom") {

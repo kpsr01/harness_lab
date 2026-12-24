@@ -8,6 +8,7 @@ import {
   createDefaultChallengerHarness,
 } from "@/lib/modules/registry";
 import type { EvaluationResult, RunEventKind, RunMetrics } from "@/lib/types/harness";
+import { buildUnifiedDiff } from "@/lib/diff/unified-diff";
 
 interface ReplayStep {
   delayMs: number;
@@ -245,11 +246,7 @@ export async function launchRecordedReplayExperiment(): Promise<{
       "RECORDED REPLAY (Backup Demo): Replaying an authentic paired run via live Convex subscriptions. Configure an LLM key in .env.local to launch live experiments.",
   });
 
-  const initialBuggyUi = JSON.stringify({
-    taskSlug: "react-kanban-bugfix",
-    updatedAt: Date.now(),
-    files: {
-      "board.mjs": `export const COLUMNS = ["todo", "in_progress", "done"];
+  const initialBoardJs = `export const COLUMNS = ["todo", "in_progress", "done"];
 export function createInitialBoard() {
   return {
     activePriority: "all",
@@ -277,17 +274,12 @@ export function getColumnCounts(cards) {
   const counts = { todo: 0, in_progress: 0, done: 0 };
   for (const card of cards) { if (counts[card.column] !== undefined) counts[card.column] += 1; }
   return counts;
-}`,
-      "styles.css": `.filter-pill { max-width: 48px; overflow: hidden; white-space: nowrap; padding: 6px 12px; border-radius: 999px; border: 1px solid #334155; background: transparent; color: #94a3b8; font-size: 13px; }
-.filter-pill.active { background: transparent; color: #94a3b8; }`,
-    },
-  });
+}`;
 
-  const baselinePartialUi = JSON.stringify({
-    taskSlug: "react-kanban-bugfix",
-    updatedAt: Date.now(),
-    files: {
-      "board.mjs": `export const COLUMNS = ["todo", "in_progress", "done"];
+  const initialStylesCss = `.filter-pill { max-width: 48px; overflow: hidden; white-space: nowrap; padding: 6px 12px; border-radius: 999px; border: 1px solid #334155; background: transparent; color: #94a3b8; font-size: 13px; }
+.filter-pill.active { background: transparent; color: #94a3b8; }`;
+
+  const baselineBoardJs = `export const COLUMNS = ["todo", "in_progress", "done"];
 export function createInitialBoard() {
   return {
     activePriority: "all",
@@ -312,17 +304,12 @@ export function getColumnCounts(cards) {
   const counts = { todo: 0, in_progress: 0, done: 0 };
   for (const card of cards) { if (counts[card.column] !== undefined) counts[card.column] += 1; }
   return counts;
-}`,
-      "styles.css": `.filter-pill { padding: 6px 12px; border-radius: 999px; border: 1px solid #334155; background: transparent; color: #94a3b8; font-size: 13px; }
-.filter-pill.active { background: transparent; color: #94a3b8; }`,
-    },
-  });
+}`;
 
-  const challengerFixedUi = JSON.stringify({
-    taskSlug: "react-kanban-bugfix",
-    updatedAt: Date.now(),
-    files: {
-      "board.mjs": `export const COLUMNS = ["todo", "in_progress", "done"];
+  const baselineStylesCss = `.filter-pill { padding: 6px 12px; border-radius: 999px; border: 1px solid #334155; background: transparent; color: #94a3b8; font-size: 13px; }
+.filter-pill.active { background: transparent; color: #94a3b8; }`;
+
+  const challengerBoardJs = `export const COLUMNS = ["todo", "in_progress", "done"];
 export function createInitialBoard() {
   return {
     activePriority: "all",
@@ -347,10 +334,56 @@ export function getColumnCounts(cards) {
   const counts = { todo: 0, in_progress: 0, done: 0 };
   for (const card of cards) { if (!card.archived && counts[card.column] !== undefined) counts[card.column] += 1; }
   return counts;
-}`,
-      "styles.css": `.filter-pill { padding: 6px 12px; border-radius: 999px; border: 1px solid #334155; background: transparent; color: #94a3b8; font-size: 13px; }
-.filter-pill.active { background: #0ea5e9; color: #020617; border-color: #38bdf8; font-weight: 700; }`,
+}`;
+
+  const challengerStylesCss = `.filter-pill { padding: 6px 12px; border-radius: 999px; border: 1px solid #334155; background: transparent; color: #94a3b8; font-size: 13px; }
+.filter-pill.active { background: #0ea5e9; color: #020617; border-color: #38bdf8; font-weight: 700; }`;
+
+  const baselineUnifiedDiff = [
+    buildUnifiedDiff("board.mjs", initialBoardJs, baselineBoardJs),
+    buildUnifiedDiff("styles.css", initialStylesCss, baselineStylesCss),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const challengerUnifiedDiff = [
+    buildUnifiedDiff("board.mjs", initialBoardJs, challengerBoardJs),
+    buildUnifiedDiff("styles.css", initialStylesCss, challengerStylesCss),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const initialBuggyUi = JSON.stringify({
+    taskSlug: "react-kanban-bugfix",
+    updatedAt: Date.now(),
+    files: {
+      "board.mjs": initialBoardJs,
+      "styles.css": initialStylesCss,
     },
+    changedFiles: [],
+    unifiedDiff: "",
+  });
+
+  const baselinePartialUi = JSON.stringify({
+    taskSlug: "react-kanban-bugfix",
+    updatedAt: Date.now(),
+    files: {
+      "board.mjs": baselineBoardJs,
+      "styles.css": baselineStylesCss,
+    },
+    changedFiles: ["board.mjs", "styles.css"],
+    unifiedDiff: baselineUnifiedDiff,
+  });
+
+  const challengerFixedUi = JSON.stringify({
+    taskSlug: "react-kanban-bugfix",
+    updatedAt: Date.now(),
+    files: {
+      "board.mjs": challengerBoardJs,
+      "styles.css": challengerStylesCss,
+    },
+    changedFiles: ["board.mjs", "styles.css"],
+    unifiedDiff: challengerUnifiedDiff,
   });
 
   const replayPromise = (async () => {
@@ -439,7 +472,11 @@ export function getColumnCounts(cards) {
           status: "running",
           metrics: liveMetrics,
           ...(step.kind === "file_change"
-            ? { uiSnapshotJson: isBase ? baselinePartialUi : challengerFixedUi }
+            ? {
+                uiSnapshotJson: isBase ? baselinePartialUi : challengerFixedUi,
+                changedFiles: ["board.mjs", "styles.css"],
+                diffPreview: isBase ? baselineUnifiedDiff : challengerUnifiedDiff,
+              }
             : {}),
         }),
       ]);
@@ -452,7 +489,7 @@ export function getColumnCounts(cards) {
         metrics: BASELINE_REPLAY_METRICS,
         evaluation: BASELINE_REPLAY_EVAL,
         changedFiles: ["board.mjs", "styles.css"],
-        diffPreview: "--- a/board.mjs\n+++ b/board.mjs\n@@ partial fix (missed backward move & archived count) @@",
+        diffPreview: baselineUnifiedDiff,
         uiSnapshotJson: baselinePartialUi,
         completedAt: Date.now(),
       }),
@@ -462,7 +499,7 @@ export function getColumnCounts(cards) {
         metrics: CHALLENGER_REPLAY_METRICS,
         evaluation: CHALLENGER_REPLAY_EVAL,
         changedFiles: ["board.mjs", "styles.css"],
-        diffPreview: "--- a/board.mjs\n+++ b/board.mjs\n@@ immutable moveCard, case-insensitive filterCards, non-archived counts @@\n\n--- a/styles.css\n+++ b/styles.css\n@@ removed 48px max-width clip, added active pill contrast @@",
+        diffPreview: challengerUnifiedDiff,
         uiSnapshotJson: challengerFixedUi,
         completedAt: Date.now(),
       }),

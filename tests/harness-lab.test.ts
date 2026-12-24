@@ -15,6 +15,7 @@ import {
   synthesizeExperimentComparison,
 } from "@/lib/partners/mastra";
 import { redactSensitiveText } from "@/lib/partners/sentry";
+import { buildUnifiedDiff } from "@/lib/diff/unified-diff";
 
 describe("Harness Lab — Core Runtime, Plan Mode, /goal Mode, Sandboxes & Graders", () => {
   it("runs a real Pi baseline vs challenger (Plan Mode + /goal Mode) in isolated sandboxes and grades independently", async () => {
@@ -301,5 +302,17 @@ export function validateSubmission(entry) {
     const newestToolText = (compacted[compacted.length - 2] as any).content[0].text as string;
     expect(olderToolText).toContain("[compacted by context_compaction]");
     expect(newestToolText.length).toBe(5000);
+  });
+
+  it("generates real line-by-line unified diffs for modified sandbox files", () => {
+    const before = "const a = 1;\nconst b = 2;\nconst c = 3;\n";
+    const after = "const a = 1;\nconst b = 20;\nconst c = 3;\nconst d = 4;\n";
+    const diff = buildUnifiedDiff("example.mjs", before, after);
+    expect(diff).toContain("--- a/example.mjs");
+    expect(diff).toContain("+++ b/example.mjs");
+    expect(diff).toContain("-const b = 2;");
+    expect(diff).toContain("+const b = 20;");
+    expect(diff).toContain("+const d = 4;");
+    expect(buildUnifiedDiff("same.mjs", before, before)).toBe("");
   });
 });

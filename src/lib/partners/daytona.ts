@@ -1,6 +1,7 @@
 import { Daytona, type Sandbox } from "@daytonaio/sdk";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { buildUnifiedDiff } from "@/lib/diff/unified-diff";
 import type {
   ExecResult,
   FileDiffSummary,
@@ -283,10 +284,10 @@ console.log(JSON.stringify({
       const base = this.baselineContents.get(rel);
       if (base !== current) {
         changedFiles.push(rel);
-        diffs.push(`--- a/${rel}\n+++ b/${rel}`);
+        diffs.push(buildUnifiedDiff(rel, base ?? "", current));
       }
     }
-    return { changedFiles, unifiedDiff: diffs.join("\n\n") };
+    return { changedFiles, unifiedDiff: diffs.join("\n\n").slice(0, 14_000) };
   }
 
   async exportWorkspaceTo(targetDir: string): Promise<void> {

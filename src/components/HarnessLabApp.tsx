@@ -1115,7 +1115,7 @@ export function HarnessLabApp() {
             </div>
           </div>
 
-          {/* TOP EXPANDABLE TOGGLE: Tool Calls & Live Trace Comparison */}
+          {/* TOP EXPANDABLE TOGGLE: Tool Calls & Live Trace Comparison (collapsed by default with light-blur peek) */}
           <section className="panel-card" style={{ padding: 14 }}>
             <button
               type="button"
@@ -1142,7 +1142,7 @@ export function HarnessLabApp() {
                   Tool Calls &amp; Live Trace Comparison
                 </span>
                 <span className="badge mono">
-                  {showToolComparison ? "Hide" : "Expand"}
+                  {showToolComparison ? "Collapse" : "Expand"}
                 </span>
               </div>
 
@@ -1162,7 +1162,7 @@ export function HarnessLabApp() {
               </div>
             </button>
 
-            {showToolComparison && (
+            {showToolComparison ? (
               <div className="arena-grid" style={{ marginTop: 14 }}>
                 <RunLane
                   role="baseline"
@@ -1179,14 +1179,113 @@ export function HarnessLabApp() {
                   placeholderModules={challenger.enabledModules}
                 />
               </div>
+            ) : (
+              <div
+                role="button"
+                tabIndex={0}
+                className="trace-peek-wrap"
+                onClick={() => setShowToolComparison(true)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setShowToolComparison(true);
+                  }
+                }}
+                aria-label="Expand live tool calls and trace comparison"
+              >
+                <div className="trace-peek-content" aria-hidden="true">
+                  <div className="arena-grid">
+                    {(
+                      [
+                        {
+                          label: "H1 · BASELINE",
+                          run: (liveState?.baselineRun as LiveRunDoc | null) ?? null,
+                          events: (liveState?.baselineEvents as LiveEventDoc[]) ?? [],
+                        },
+                        {
+                          label: "H2 · CHALLENGER",
+                          run: (liveState?.challengerRun as LiveRunDoc | null) ?? null,
+                          events: (liveState?.challengerEvents as LiveEventDoc[]) ?? [],
+                        },
+                      ] as const
+                    ).map((lane) => {
+                      const recent = lane.events.slice(-2);
+                      return (
+                        <div key={lane.label} className="trace-peek-lane">
+                          <div className="trace-peek-metrics mono">
+                            <span>{lane.label}</span>
+                            <span>{lane.run?.metrics.modelCalls ?? 0} model calls</span>
+                            <span>{lane.run?.metrics.toolCalls ?? 0} tool calls</span>
+                            <span>
+                              {lane.run?.metrics.inputTokens != null
+                                ? `${lane.run.metrics.inputTokens.toLocaleString()} in`
+                                : "—"}
+                            </span>
+                            <span>
+                              {lane.run?.metrics.estimatedCostUsd != null
+                                ? `$${lane.run.metrics.estimatedCostUsd.toFixed(4)}`
+                                : "N/A"}
+                            </span>
+                          </div>
+                          <div className="trace-peek-events">
+                            {recent.length > 0 ? (
+                              recent.map((ev) => (
+                                <div key={ev._id} className="trace-peek-row mono">
+                                  <span className="trace-peek-title">{ev.title}</span>
+                                  <span className="trace-peek-detail">
+                                    {ev.detail.slice(0, 90)}
+                                  </span>
+                                </div>
+                              ))
+                            ) : (
+                              <>
+                                <div className="trace-peek-row mono">
+                                  <span className="trace-peek-title">
+                                    {isRunning ? "Streaming agent tool calls..." : "Tool trace ready"}
+                                  </span>
+                                  <span className="trace-peek-detail">
+                                    Model calls, bash output, file edits, and verification events
+                                  </span>
+                                </div>
+                                <div className="trace-peek-row mono">
+                                  <span className="trace-peek-title">
+                                    {lane.run?.status ?? "idle"}
+                                  </span>
+                                  <span className="trace-peek-detail">
+                                    {lane.run?.modelLabel ?? "Pi agent runtime"}
+                                  </span>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="trace-peek-overlay">
+                  <span className="trace-peek-cta">
+                    {isRunning && <span className="live-dot" />}
+                    <ChevronDown size={13} />
+                    <span>
+                      Show live tool calls &amp; traces (
+                      {(liveState?.baselineEvents?.length ?? 0) +
+                        (liveState?.challengerEvents?.length ?? 0)}{" "}
+                      events)
+                    </span>
+                  </span>
+                </div>
+              </div>
             )}
           </section>
 
-          {/* SIDE-BY-SIDE LIVE UI COMPARISON */}
+          {/* SIDE-BY-SIDE LIVE UI & SANDBOX DIFF */}
           <SideBySideUiPreview
             taskSlug={liveState?.experiment.taskSlug ?? selectedTaskSlug}
             baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
             challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
+            baselineEvents={(liveState?.baselineEvents as LiveEventDoc[]) ?? []}
+            challengerEvents={(liveState?.challengerEvents as LiveEventDoc[]) ?? []}
           />
         </main>
       )}

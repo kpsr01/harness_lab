@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { buildUnifiedDiff } from "@/lib/diff/unified-diff";
 import {
   buildSanitizedSandboxEnv,
   type ExecResult,
@@ -177,17 +178,15 @@ export class LocalIsolatedSandbox implements SandboxSession {
       const currContent = await fs.readFile(currPath, "utf8").catch(() => null);
       if (baseContent !== currContent) {
         changedFiles.push(rel);
-        const beforeLines = (baseContent ?? "").split("\n").length;
-        const afterLines = (currContent ?? "").split("\n").length;
         diffChunks.push(
-          `--- a/${rel}\n+++ b/${rel}\n@@ lines: ${beforeLines} -> ${afterLines} @@`,
+          buildUnifiedDiff(rel, baseContent ?? "", currContent ?? ""),
         );
       }
     }
 
     return {
       changedFiles,
-      unifiedDiff: diffChunks.join("\n\n").slice(0, 8000),
+      unifiedDiff: diffChunks.join("\n\n").slice(0, 14_000),
     };
   }
 
