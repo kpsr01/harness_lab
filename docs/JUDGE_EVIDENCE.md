@@ -89,3 +89,19 @@ Open [Harness Lab](https://harness-lab-plum.vercel.app/). The sponsor lab panel 
 The initial five public A/B pairs and three Evolution pairs produced 16 lane runs ($0.079683 estimated model cost). Two additional Anchor retest pairs produced four more lane runs, one failed integration verification and one successful. Including the normal-vs-code pair, these 22 lane runs had observed estimated model cost of $0.098113 (not a final bill).
 
 Run `npm run typecheck` and `npm test` for source validation. 104 contract and unit tests passed. The grader source is public; this is an honest controlled demonstration, not a tamper-proof benchmark.
+
+## Interactive browser comparison (Dec 25 IST)
+
+[Open the actual paired result](https://harness-lab-plum.vercel.app/?experiment=j575726e5krpst0r6v79y9h1n98mpg8s). The new frozen responsive incident dashboard has 10 independently exercised Chromium assertions; local starter 5/10, repaired reference 10/10. Both coding lanes used the same cold snapshot, Haiku model, browser viewport (390×844), Daytona and budgets. Only inspection mode changed.
+
+| Observed metric | Snapshot | DOM code |
+|---|---:|---:|
+| Independent checks | 10/10 | 9/10 |
+| Successful browser responses | 2 | 2 |
+| Successful response characters | 18,731 | 1,586 |
+| Browser errors | 3 | 4 |
+| Elapsed coding | 32.528s | 37.355s |
+| Model input tokens | 101,046 | 93,939 |
+| Estimated model cost | $0.005572 | $0.005456 |
+
+Code mode returned 91.5% fewer successful response characters while exercising multiple interaction states, but missed desktop two-column layout and was slower. Both modes hit provider rate limits (HTTP 429); code mode also had a page-inspection error. This is an honest tradeoff, not a claim of guaranteed efficiency or correctness. Browser character counts are not billed tokens; costs exclude partner services.
