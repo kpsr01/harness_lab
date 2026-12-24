@@ -11,6 +11,7 @@
 import type * as debrief from "../debrief.js";
 import type * as experiments from "../experiments.js";
 import type * as health from "../health.js";
+import type * as workerAuth from "../workerAuth.js";
 
 import type {
   ApiFromModules,
@@ -22,6 +23,7 @@ declare const fullApi: ApiFromModules<{
   debrief: typeof debrief;
   experiments: typeof experiments;
   health: typeof health;
+  workerAuth: typeof workerAuth;
 }>;
 
 /**

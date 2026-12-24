@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import { requireWorkerToken, sameToken, workerTokenArg } from "./worker-auth";
+import { requireWorkerToken, sameToken, workerTokenArg } from "./workerAuth";
 
 const ACTIVE_LIMIT = 2;
 const WORKER_LEASE_MS = 330_000;

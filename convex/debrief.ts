@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { requireWorkerToken, workerTokenArg } from "./worker-auth";
+import { requireWorkerToken, workerTokenArg } from "./workerAuth";
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 

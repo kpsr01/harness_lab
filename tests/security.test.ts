@@ -3,7 +3,7 @@ import { createBaselineHarness } from "@/lib/modules/registry";
 import { validateHarness, validateLaunch } from "@/lib/security/launch-validation";
 import { allowLocalBackend, isOperatorAuthenticated, makeSessionCookie, operatorSessionStatus, requireOperator, verifyOperatorToken, verifySessionCookie } from "@/lib/security/operator-session";
 import { applyPreviewCsp, PREVIEW_HEADERS } from "@/lib/security/preview-csp";
-import { requireWorkerToken } from "../convex/worker-auth";
+import { requireWorkerToken } from "../convex/workerAuth";
 
 const secret = "test-secret-token-abcdefgh1234567890";
 const cookieName = "harness_operator_session";
