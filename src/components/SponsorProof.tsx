@@ -39,7 +39,7 @@ const SPONSORS=[
   {id:"anchorbrowser",name:"Anchor Browser",icon:Globe,verb:"Browser operations",desc:"Real Chromium inspection"},
 ] as const;
 
-type CheckoutMeasure={width:number;horizontalOverflow:boolean;confirmOverflow:boolean;traceClipped:boolean;total:string};
+type CheckoutMeasure={width:number;horizontalOverflow:boolean;confirmOverflow:boolean;traceClipped:boolean;total:string;receipt:string};
 function checkoutReport(run:LiveRunDoc|null){
   try{
     const snap=JSON.parse(run?.uiSnapshotJson??"{}");
