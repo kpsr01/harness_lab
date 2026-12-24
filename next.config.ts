@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   serverExternalPackages: [
     "anchorbrowser",
+    "playwright",
+    "playwright-core",
     "@daytonaio/sdk",
     "@mastra/core",
     "@sentry/nextjs",
