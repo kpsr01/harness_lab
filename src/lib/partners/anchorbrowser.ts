@@ -1,6 +1,7 @@
+import { AnchorCdp } from "./anchor-cdp";
+
 export interface BrowserInspectionResult {
   url: string;
-  sessionId: string;
   summary: string;
 }
 
@@ -14,12 +15,12 @@ export function isAnchorBrowserConfigured(): boolean {
 
 /**
  * Deterministic, read-only inspection. Use a documented Anchor browser session
- * and Execute Code Snippet, rather than spawning another LLM agent inside the
- * experiment. The task text is context for our coding agent, never executable
- * code here. Always dispose the session, including on navigation failure.
+ * and a client-side CDP connection. This uses the ordinary
+ * browser session API, not the separate paid hosted Code Execution API.
+ * Task text never becomes executable code. Always dispose the remote session.
  *
  * https://docs.anchorbrowser.io/api-reference/browser-sessions/start-browser-session
- * https://docs.anchorbrowser.io/api-reference/tools/execute-code-snippet
+ * https://docs.anchorbrowser.io/use-cases/bot-detection
  */
 export async function inspectUrlWithAnchorBrowser(params: {
   url: string;
@@ -51,11 +52,20 @@ export async function inspectUrlWithAnchorBrowser(params: {
       redirect: "error",
       signal: AbortSignal.timeout(timeout),
     });
-    if (!response.ok) throw new Error(`Anchor Browser ${init.method} failed (HTTP ${response.status}).`);
+    if (!response.ok) {
+      // Provider bodies can contain credentials. Only surface a known, fixed category.
+      const body = await response.json().catch(() => null);
+      const raw = body?.error?.message ?? body?.error ?? body?.message;
+      const reason = raw === "Project cost limit reached" ? " Project cost limit reached."
+        : raw === "User is locked" ? " Account is locked."
+        : raw === "Insufficient credits balance" ? " Insufficient credits."
+        : "";
+      throw new Error(`Anchor Browser ${init.method === "POST" ? "session creation" : "session cleanup"} failed (HTTP ${response.status}).${reason}`);
+    }
     return (await response.json()) as T;
   }
 
-  const session = await request<{ data?: { id?: string } }>("/sessions", {
+  const session = await request<{ data?: { id?: string; cdp_url?: string } }>("/sessions", {
     method: "POST",
     // The provider's own deadline is the backstop if the serverless worker
     // disappears before finally runs. No proxy, identity or captcha service.
@@ -64,18 +74,52 @@ export async function inspectUrlWithAnchorBrowser(params: {
   const sessionId = session.data?.id;
   if (!sessionId) throw new Error("Anchor Browser did not return a session ID.");
 
+  let browser: AnchorCdp | undefined;
+  let stage = "CDP connection";
   try {
-    // URL is JSON-encoded; untrusted natural language cannot become executable.
-    const code = `
-      const errors = [];
-      page.on('pageerror', (error) => { if (errors.length < 12) errors.push(String(error.message).slice(0, 240)); });
-      page.on('console', (message) => {
-        if (message.type() === 'error' && errors.length < 12) errors.push(message.text().slice(0, 240));
-      });
-      await page.setViewportSize({ width: ${viewportWidth}, height: ${viewportHeight} });
-      const response = await page.goto(${JSON.stringify(url.href)}, { waitUntil: 'domcontentloaded', timeout: 15000 });
-      if (!response || !response.ok()) throw new Error('Preview navigation failed (HTTP ' + (response?.status() ?? 'unknown') + ')');
-      const snapshot = await page.evaluate(() => {
+    const endpoint = new URL(session.data?.cdp_url ?? "");
+    // A CDP websocket is a bearer capability. Never expose it in logs/results.
+    if (endpoint.protocol !== "wss:" || endpoint.hostname !== "connect.anchorbrowser.io" ||
+        endpoint.username || endpoint.password || endpoint.port) {
+      throw new Error("Unexpected CDP endpoint");
+    }
+    browser = await AnchorCdp.connect(endpoint.href);
+    stage = "page inspection";
+    const targetList = await browser.call<{targetInfos: {type: string; targetId: string}[]}>("Target.getTargets");
+    const target = targetList.targetInfos.find(t => t.type === "page") ??
+      await browser.call<{targetId: string}>("Target.createTarget", {url:"about:blank"});
+    const {sessionId: targetSession} = await browser.call<{sessionId: string}>("Target.attachToTarget", {targetId:target.targetId, flatten:true});
+    await browser.call("Page.enable", {}, targetSession);
+    await browser.call("Network.enable", {}, targetSession);
+    await browser.call("Runtime.enable", {}, targetSession);
+    await browser.call("Emulation.setDeviceMetricsOverride", {
+      width:viewportWidth,height:viewportHeight,deviceScaleFactor:1,mobile:false,
+    }, targetSession);
+    const errors: string[] = [];
+    let status: number | undefined;
+    browser.subscribe(event => {
+      if (event.sessionId !== targetSession) return;
+      if (event.method === "Network.responseReceived" && event.params?.type === "Document" &&
+          event.params?.response?.url === url.href) status = event.params.response.status;
+      if (errors.length < 12 && event.method === "Runtime.exceptionThrown") errors.push("Page script error");
+      if (errors.length < 12 && event.method === "Runtime.consoleAPICalled" && event.params?.type === "error") errors.push("Console error");
+    });
+    const nav = await browser.call<{errorText?: string}>("Page.navigate", {url:url.href}, targetSession, 15_000);
+    if (nav.errorText) throw new Error("Preview navigation unsuccessful");
+    const deadline = Date.now() + 15_000;
+    let ready = false;
+    while (Date.now() < deadline) {
+      const result = await browser.call<{result?: {value?: {href: string; ready: string}}}>("Runtime.evaluate", {
+        expression:"({href: location.href, ready: document.readyState})",returnByValue:true,
+      }, targetSession, 2_000).catch(() => null);
+      if (result?.result?.value?.href === url.href && result.result.value.ready !== "loading" && status !== undefined) {
+        ready = true; break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    if (!ready || status === undefined || status < 200 || status >= 300) throw new Error("Preview navigation unsuccessful");
+    const evaluated = await browser.call<{result?: {value?: {interactiveElements: unknown[]}}; exceptionDetails?: unknown}>("Runtime.evaluate", {
+      expression: `(() => {
         const describe = (element) => {
           const rect = element.getBoundingClientRect();
           const style = getComputedStyle(element);
@@ -103,31 +147,25 @@ export async function inspectUrlWithAnchorBrowser(params: {
           horizontalOverflow: document.documentElement.scrollWidth > innerWidth,
           interactiveElements: elements
         };
-      });
-      return { status: response.status(), ...snapshot, consoleErrors: errors };
-    `;
-
-    const result = await request<{ success: boolean; output?: string }>(
-      `/tools/execute-code?sessionId=${encodeURIComponent(sessionId)}`,
-      { method: "POST", body: JSON.stringify({ code }) },
-      30_000,
-    );
-    if (!result.success || !result.output) {
-      // Provider diagnostics may contain credentials, so keep the error generic.
-      throw new Error("Anchor Browser could not inspect the rendered page.");
-    }
-    // Require the real JSON snapshot, not an opaque success flag.
-    const parsed: unknown = JSON.parse(result.output);
-    if (!parsed || typeof parsed !== "object" || !("interactiveElements" in parsed)) {
-      throw new Error("Anchor Browser returned an unexpected inspection result.");
+      })()`,
+      returnByValue:true, awaitPromise:true,
+    }, targetSession);
+    const snapshot = evaluated.result?.value;
+    if (evaluated.exceptionDetails || !snapshot || !Array.isArray(snapshot.interactiveElements)) {
+      throw new Error("Unexpected inspection result");
     }
     return {
       url: url.origin + url.pathname,
-      sessionId,
-      summary: JSON.stringify(parsed, null, 2).slice(0, 12_000),
+      summary: JSON.stringify({ status, ...snapshot, consoleErrors: errors }, null, 2).slice(0, 12_000),
     };
+  } catch (error) {
+    // CDP error messages may include the credential-bearing CDP and preview URLs.
+    const status = error instanceof Error && /(?:HTTP|status(?: code)?|Unexpected server response:)\s*(401|402|403|429)\b/i.exec(error.message);
+    throw new Error(`Anchor Browser ${stage} failed${status ? " (HTTP " + status[1] + ")" : ""}.`);
   } finally {
+    // End the actual remote resource even if connection or navigation failed.
     await request(`/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" }, 10_000)
       .catch(() => undefined);
+    browser?.close();
   }
 }
