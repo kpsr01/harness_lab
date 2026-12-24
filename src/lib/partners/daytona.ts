@@ -184,22 +184,13 @@ export class DaytonaSandboxSession implements SandboxSession {
     const remote = this.remotePath(relativePath);
     const info = await this.sandbox.fs.getFileDetails(remote);
     if (info.isDir || info.size > MAX_FILE_BYTES) throw new Error("Daytona file exceeds read limit.");
-    const stream = await this.sandbox.fs.downloadFileStream(remote, 20);
-    const chunks: Buffer[] = [];
-    let size = 0;
-    try {
-      for await (const chunk of stream) {
-        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        size += bytes.length;
-        if (size > MAX_FILE_BYTES) {
-          throw new Error("Daytona file exceeds read limit.");
-        }
-        chunks.push(bytes);
-      }
-    } finally {
-      stream.destroy();
+    // Daytona's downloadFileStream throws in serverless runtimes like Vercel;
+    // downloadFile works in both Node.js and serverless while returning a Buffer.
+    const buffer = await this.sandbox.fs.downloadFile(remote, 20);
+    if (buffer.length > MAX_FILE_BYTES) {
+      throw new Error("Daytona file exceeds read limit.");
     }
-    return Buffer.concat(chunks).toString("utf8");
+    return buffer.toString("utf8");
   }
 
   async writeFile(relativePath: string, content: string): Promise<void> {
