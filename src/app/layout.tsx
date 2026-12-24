@@ -16,12 +16,12 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Harness Lab — Coding-Agent Harness Experimentation Studio",
+  title: "Harness Lab — Build a better coding agent",
   description:
     "Design, fork, run, and independently evaluate coding-agent harnesses side by side in isolated sandboxes with real-time Convex streaming.",
 };
 
-export const viewport: Viewport = { themeColor: "#111b1a" };
+export const viewport: Viewport = { themeColor: "#101110" };
 
 export default function RootLayout({
   children,

@@ -11,7 +11,6 @@ import {
   ChevronRight,
   Code2,
   Copy,
-  FlaskConical,
   GitFork,
   History,
   LockKeyhole,
@@ -669,15 +668,15 @@ export function HarnessLabApp() {
           disabled={study?.status === "running"}
           onClick={goHome}
         >
-          <span className="studio-logo">
-            <FlaskConical size={14} />
+          <span className="studio-logo" aria-hidden="true">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none"><path d="M4 5v14M20 5v14M4 12h16M9 5v4m6 6v4" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/></svg>
           </span>
           <span className="studio-wordmark">Harness Lab</span>
         </button>
 
         <nav className="demo-nav-tabs" aria-label="Main navigation">
           <button className={step!==6?"selected":""} aria-current={step!==6?"page":undefined} disabled={study?.status==="running"} onClick={goHome}>Compare</button>
-          <button className={step===6?"selected":""} aria-current={step===6?"page":undefined} disabled={study?.status==="running"} onClick={goEvolution}><GitFork size={14}/> Evolution</button>
+          <button className={step===6?"selected":""} aria-current={step===6?"page":undefined} disabled={study?.status==="running"} onClick={goEvolution}>Evolution</button>
         </nav>
         <div className="nav-actions demo-nav-actions"><button type="button" className="btn btn-ghost" disabled={study?.status==="running"} onClick={()=>setShowHistory(true)}><History size={16}/><span>History</span></button></div>
       </header>

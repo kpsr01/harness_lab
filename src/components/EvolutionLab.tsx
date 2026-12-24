@@ -48,11 +48,11 @@ function Frontier({ trials }: { trials: Trial[] }) {
     <header className="evo-section-head"><div><span className="evo-kicker">Measured trade-offs</span><h2>Pareto frontier</h2></div><div className="evo-segment"><button aria-pressed={axis==="cost"} onClick={()=>setAxis("cost")}>Cost</button><button aria-pressed={axis==="latency"} onClick={()=>setAxis("latency")}>Time</button></div></header>
     {points.length ? <>
     <svg className="evo-plot" viewBox="0 0 480 228" role="img" aria-label={`Training observations: correctness against ${axis}. Higher and left is better.`}>
-      {[0,.25,.5,.75,1].map(y=><g key={y}><line x1="54" x2="448" y1={ys(y)} y2={ys(y)} stroke="#d5d9ce" strokeDasharray="3 4"/><text x="44" y={ys(y)+4} textAnchor="end">{Math.round(y*100)}%</text></g>)}
+      {[0,.25,.5,.75,1].map(y=><g key={y}><line x1="54" x2="448" y1={ys(y)} y2={ys(y)} stroke="var(--border-subtle)" strokeDasharray="3 4"/><text x="44" y={ys(y)+4} textAnchor="end">{Math.round(y*100)}%</text></g>)}
       {[0,.5,1].map(x=><text key={x} x={xs(x*max)} y="199" textAnchor="middle">{axis==="cost"?money(x*max):seconds(x*max)}</text>)}
-      <path d="M54 36V180H448" fill="none" stroke="#82948a"/>
-      {pareto.length > 1 && <polyline points={pareto.map(p=>`${xs(p.x)},${ys(p.y)}`).join(" ")} fill="none" stroke="#347550" strokeDasharray="5 4" strokeWidth="2"/>}
-      {points.map((p,i)=><circle key={i} cx={xs(p.x)} cy={ys(p.y)} r={6} fill={p.variant?"#b73d24":"#244cad"} stroke="#fff" strokeWidth="1.5"><title>{p.label}: {(p.y*100).toFixed(0)}%, {axis==="cost"?money(p.x):seconds(p.x)}</title></circle>)}
+      <path d="M54 36V180H448" fill="none" stroke="var(--border-strong)"/>
+      {pareto.length > 1 && <polyline points={pareto.map(p=>`${xs(p.x)},${ys(p.y)}`).join(" ")} fill="none" stroke="var(--text-muted)" strokeDasharray="5 4" strokeWidth="2"/>}
+      {points.map((p,i)=><circle key={i} cx={xs(p.x)} cy={ys(p.y)} r={6} fill={p.variant?"var(--lab-b)":"var(--lab-a)"} stroke="var(--bg-canvas)" strokeWidth="1.5"><title>{p.label}: {(p.y*100).toFixed(0)}%, {axis==="cost"?money(p.x):seconds(p.x)}</title></circle>)}
       <text x="251" y="221" textAnchor="middle">{axis==="cost"?"Estimated model cost":"Elapsed time"} · lower is better</text>
     </svg><div className="evo-legend"><span><i className="control"/>Control</span><span><i className="variant"/>Variant</span><span><i className="frontier"/>Nondominated</span></div>
     </> : <div className="evo-chart-empty"><Activity size={30}/><strong>No measured points yet</strong><span>Only independently graded training runs with measured {axis} appear here.</span></div>}
@@ -184,7 +184,7 @@ export function EvolutionLab({ tasks, partners, providers, authenticated, worker
   const canLaunch=workerConfigured && partners.some(p=>p.id==="daytona" && p.configured) && Boolean(selectedModel) && !!serverProviders.length && training!==holdout && trainingTasks.some(t=>t.slug===training) && eligibleTasks.some(t=>t.slug===holdout) && chosen.length<=5 && rounds<=chosen.length && rounds>0 && rounds<=5 && Number.isInteger(rounds) && budget>=.04*(rounds+1) && budget<=15;
   return <main className="evo-shell">
     <div className="evo-wrap">
-      <header className="evo-hero demo-evo-head"><div><span className="evo-kicker"><GitBranch size={15}/> HARNESS EVOLUTION</span><h1>Evolve the harness.<br/><em>Keep what works.</em></h1><p>Test one extra module at a time. Keep better harnesses, then validate on a fresh task.</p></div></header>
+      <header className="evo-hero demo-evo-head"><div><h1>Evolve your harness<span className="demo-title-period">.</span></h1><p>Test one module at a time, keep the better harness, then validate it on a fresh task.</p></div></header>
       {!authenticated && !study && <div className="evo-notice"><Activity size={20}/><div><strong>Preparing your guest session</strong><p>No sign-in or access token is needed. Design your study while the session initializes.</p></div></div>}
       {error && <div role="alert" className="evo-error"><CircleAlert size={18}/>{error}</div>}
       {!study && publicStudies.length>0 && <section className="evo-card evo-history"><header className="evo-section-head"><div><span className="evo-kicker">Actual measured evidence</span><h2>Published Evolution studies</h2></div></header>{publicStudies.map(s=><button key={s._id} className="evo-history-row" onClick={()=>navigate(s._id)}><span><strong>{eligibleTasks.find(t=>t.slug===s.trainingTaskSlug)?.title??s.trainingTaskSlug}</strong><small>{s.rounds} mutations planned · {s.objective} · {new Date(s.createdAt).toLocaleDateString()}</small></span><span className="evo-badge">Published</span><ArrowRight size={16}/></button>)}</section>}
