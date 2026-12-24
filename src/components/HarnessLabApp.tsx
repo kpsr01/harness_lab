@@ -223,7 +223,7 @@ export function HarnessLabApp() {
     useState<Id<"experiments"> | null>(null);
   const [launching, setLaunching] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
-  const [showToolComparison, setShowToolComparison] = useState(true);
+  const [showToolComparison, setShowToolComparison] = useState(false);
 
   // Modals
   const [showHistory, setShowHistory] = useState(false);
@@ -381,6 +381,7 @@ export function HarnessLabApp() {
         throw new Error(data.error ?? "Failed to launch experiment.");
       }
       setSelectedExperimentId(data.experimentId);
+      setShowToolComparison(false);
       setStep(5);
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : String(err));
@@ -403,6 +404,7 @@ export function HarnessLabApp() {
         throw new Error(data.error ?? "Failed to launch recorded replay.");
       }
       setSelectedExperimentId(data.experimentId);
+      setShowToolComparison(false);
       setStep(5);
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : String(err));
@@ -1281,6 +1283,7 @@ export function HarnessLabApp() {
 
           {/* SIDE-BY-SIDE LIVE UI & SANDBOX DIFF */}
           <SideBySideUiPreview
+            key={activeExperimentId ?? "none"}
             taskSlug={liveState?.experiment.taskSlug ?? selectedTaskSlug}
             baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
             challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
@@ -1326,6 +1329,7 @@ export function HarnessLabApp() {
                       style={{ padding: 14 }}
                       onClick={() => {
                         setSelectedExperimentId(exp._id);
+                        setShowToolComparison(false);
                         setShowHistory(false);
                         setStep(5);
                       }}

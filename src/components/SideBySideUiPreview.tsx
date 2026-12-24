@@ -56,8 +56,9 @@ function inspectKanbanLiveDeltas(
   const hasActiveBg = (css: string) => {
     const match = css.match(/\.filter-pill\.active\s*\{([^}]*)\}/i);
     if (!match) return false;
-    const block = match[1];
-    return /background(?:-color)?\s*:\s*(?!transparent\b|none\b)[^;]+/i.test(block);
+    const bgMatch = match[1].match(/background(?:-color)?\s*:\s*([^;]+)/i);
+    const val = bgMatch?.[1]?.trim().toLowerCase() ?? "";
+    return Boolean(val && val !== "transparent" && val !== "none" && val !== "inherit");
   };
   const allowsBackwardMove = (js: string) =>
     Boolean(js) && !/column\s*===\s*["']done["']\s*&&\s*targetColumn\s*===\s*["']todo["']/.test(js);
@@ -475,27 +476,39 @@ export function SideBySideUiPreview({
     );
   }, [taskSlug, baseSnap, chalSnap]);
 
-  const hasAnyDiff = useMemo(() => {
+  const hasSubstantiveDiff = useMemo(() => {
     const bDiff = (baseSnap?.unifiedDiff || baselineRun?.diffPreview || "").trim();
     const cDiff = (chalSnap?.unifiedDiff || challengerRun?.diffPreview || "").trim();
-    return Boolean(
-      (bDiff && bDiff !== "(no file changes detected)") ||
-        (cDiff && cDiff !== "(no file changes detected)"),
-    );
+    const bStats = countDiffStats(bDiff);
+    const cStats = countDiffStats(cDiff);
+    return bStats.added + bStats.removed + cStats.added + cStats.removed > 0;
   }, [baseSnap, chalSnap, baselineRun?.diffPreview, challengerRun?.diffPreview]);
 
+  const hasCapturedFiles = useMemo(
+    () =>
+      Object.keys(baseSnap?.files ?? {}).length > 0 ||
+      Object.keys(chalSnap?.files ?? {}).length > 0,
+    [baseSnap, chalSnap],
+  );
+
   const [manualView, setManualView] = useState<ViewMode | null>(null);
+
+  const defaultNonUiView: ViewMode = hasSubstantiveDiff
+    ? "diff"
+    : hasCapturedFiles
+      ? "files"
+      : "sandbox";
 
   const effectiveView: ViewMode = useMemo(() => {
     if (manualView) {
       if (manualView === "ui" && !hasRenderableUi) {
-        return hasAnyDiff ? "diff" : "files";
+        return defaultNonUiView;
       }
       return manualView;
     }
     if (hasRenderableUi) return "ui";
-    return hasAnyDiff ? "diff" : "files";
-  }, [manualView, hasRenderableUi, hasAnyDiff]);
+    return defaultNonUiView;
+  }, [manualView, hasRenderableUi, defaultNonUiView]);
 
   const kanbanDeltas = useMemo(
     () =>
