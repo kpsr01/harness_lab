@@ -24,6 +24,8 @@ export function isAnchorBrowserConfigured(): boolean {
 export async function inspectUrlWithAnchorBrowser(params: {
   url: string;
   task: string;
+  viewportWidth?: number;
+  viewportHeight?: number;
 }): Promise<BrowserInspectionResult> {
   const apiKey =
     process.env.ANCHORBROWSER_API_KEY?.trim() || process.env.ANCHOR_API_KEY?.trim();
@@ -31,6 +33,12 @@ export async function inspectUrlWithAnchorBrowser(params: {
     throw new Error("ANCHORBROWSER_API_KEY is not configured.");
   }
 
+  const viewportWidth = params.viewportWidth ?? 1280;
+  const viewportHeight = params.viewportHeight ?? 800;
+  if (!Number.isInteger(viewportWidth) || viewportWidth < 320 || viewportWidth > 1920 ||
+      !Number.isInteger(viewportHeight) || viewportHeight < 320 || viewportHeight > 1440) {
+    throw new Error("Anchor Browser viewport dimensions are out of range.");
+  }
   const url = new URL(params.url);
   if (url.protocol !== "https:" || url.username || url.password) {
     throw new Error("Anchor Browser requires a public HTTPS preview URL.");
@@ -64,7 +72,7 @@ export async function inspectUrlWithAnchorBrowser(params: {
       page.on('console', (message) => {
         if (message.type() === 'error' && errors.length < 12) errors.push(message.text().slice(0, 240));
       });
-      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.setViewportSize({ width: ${viewportWidth}, height: ${viewportHeight} });
       const response = await page.goto(${JSON.stringify(url.href)}, { waitUntil: 'domcontentloaded', timeout: 15000 });
       if (!response || !response.ok()) throw new Error('Preview navigation failed (HTTP ' + (response?.status() ?? 'unknown') + ')');
       const snapshot = await page.evaluate(() => {

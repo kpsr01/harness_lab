@@ -97,6 +97,8 @@ export interface LaunchExperimentInput {
   publishDemo?: boolean;
   providerKeys?: ProviderKeys;
   memorySource?: { experimentId: string; readToken: string };
+  evolutionStudy?: { studyId: Id<"evolutionStudies">; index: number };
+  guestOwnerId?: string;
 }
 
 async function authorizePriorMemory(
@@ -210,6 +212,7 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
   challengerRunId: Id<"runs">;
   runPromise: Promise<void>;
   privateReadToken?: string;
+  manageToken?: string;
 }> {
   if (activeControllers.size >= MAX_CONCURRENT_EXPERIMENTS) {
     throw new Error(
@@ -326,6 +329,8 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     readToken,
     baselinePreviewToken,
     challengerPreviewToken,
+    evolutionStudy: input.evolutionStudy,
+    guestOwnerId: input.guestOwnerId,
   });
 
   const controller = new AbortController();
@@ -352,7 +357,7 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     tempCustomDir,
   });
 
-  return { ...created, runPromise, privateReadToken: publicDemo ? undefined : readToken };
+  return { ...created, runPromise, privateReadToken: publicDemo ? undefined : readToken, manageToken: readToken };
   } catch (err) {
     if (tempCustomDir) await fs.rm(tempCustomDir, { recursive: true, force: true }).catch(() => {});
     throw err;
@@ -374,6 +379,7 @@ async function executeSingleAgentRun(params: {
   previewToken?: string;
   signal: AbortSignal;
   customVerifyCommand?: string;
+  onSequence?: (seq: number) => void;
 }): Promise<{ metrics: RunMetrics; evaluation?: EvaluationResult; failed: boolean }> {
   const { convex, experimentId, runId, role, harness, task } = params;
   const startedAt = Date.now();
@@ -392,6 +398,7 @@ async function executeSingleAgentRun(params: {
   const scrubKey = (value: string) => params.providerKey ? value.split(params.providerKey).join("[REDACTED]") : value;
   const pushEvent = async (ev: PiRunEventPayload) => {
     seq += 1;
+    params.onSequence?.(seq);
     await convex
       .mutation(api.experiments.appendRunEvents, {
         events: [
@@ -473,12 +480,23 @@ async function executeSingleAgentRun(params: {
     });
 
     if (params.signal.aborted) throw new Error("Experiment cancelled before sandbox provisioning.");
-    sandbox = await createSandbox(
-      params.sandboxBackend,
-      experimentId,
-      role,
-      task.workspaceDir,
-    );
+    try {
+      sandbox = await createSandbox(
+        params.sandboxBackend,
+        experimentId,
+        role,
+        task.workspaceDir,
+      );
+    } catch (error) {
+      if (params.sandboxBackend === "daytona" || params.sandboxBackend === "instabox") {
+        await pushEvent({
+          kind: "lifecycle",
+          title: `${params.sandboxBackend} sandbox provisioning failed`,
+          detail: "The sandbox provisioning call did not complete successfully.",
+        });
+      }
+      throw error;
+    }
 
     const captureWorkspaceSnapshot = async (
       force = false,
@@ -576,6 +594,13 @@ async function executeSingleAgentRun(params: {
       previewUrl: livePreviewUrl,
       uiSnapshotJson: initialSnap.uiSnapshotJson,
     });
+    if (params.sandboxBackend === "daytona" || params.sandboxBackend === "instabox") {
+      await pushEvent({
+        kind: "lifecycle",
+        title: `${params.sandboxBackend} sandbox provisioned`,
+        detail: "Sandbox creation and initial workspace snapshot completed.",
+      });
+    }
 
     // An actual completed previous model session takes precedence over the
     // provided archival fixture, which is merely a controlled test setup.
@@ -858,6 +883,21 @@ async function executePairedRunsInBackground(params: {
     }
   }, 1500);
   const hardStop = setTimeout(() => controller.abort(), 265_000);
+  let baselineSequence = 0;
+  async function recordMastraOutcome(ok: boolean) {
+    await convex.mutation(api.experiments.appendRunEvents, {
+      events: [{
+        experimentId,
+        runId: params.baselineRunId,
+        seq: ++baselineSequence,
+        timestamp: Date.now(),
+        kind: "lifecycle",
+        title: ok ? "Mastra paired workflow completed" : "Mastra paired workflow failed",
+        detail: ok ? "Mastra executed the paired lane and comparison workflow." :
+          "The paired orchestration call failed; this does not establish provider or grading success.",
+      }],
+    }).catch(() => {});
+  }
   try {
     await convex.mutation(api.experiments.updateExperimentStatus, {
       experimentId,
@@ -871,6 +911,7 @@ async function executePairedRunsInBackground(params: {
         experimentId,
         runId: params.baselineRunId,
         role: "baseline",
+        onSequence: seq => { baselineSequence = seq; },
         harness: params.baseline,
         providerKey: requestKeyForProvider(params.providerKeys, params.baseline.model.provider),
         task: params.task,
@@ -899,7 +940,11 @@ async function executePairedRunsInBackground(params: {
         customVerifyCommand: params.customVerifyCommand,
       }),
       multiVariableWarning: params.multiVariableWarning,
+    }).catch(async error => {
+      await recordMastraOutcome(false);
+      throw error;
     });
+    await recordMastraOutcome(true);
 
     if (controller.signal.aborted) {
       await convex.mutation(api.experiments.updateExperimentStatus, {

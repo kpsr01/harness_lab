@@ -1,4 +1,4 @@
-import { MODULE_REGISTRY } from "@/lib/modules/registry";
+import { MODULE_REGISTRY, validateModuleOptions } from "@/lib/modules/registry";
 import type { HarnessConfig, ModuleId } from "@/lib/types/harness";
 
 function object(input: unknown, label: string): Record<string, unknown> {
@@ -41,7 +41,6 @@ export function validateExportConfig(input: unknown): HarnessConfig {
   const raw = object(input,"harness");
   const model = object(raw.model,"model");
   const budgets = object(raw.budgets,"budgets");
-  const options = object(raw.moduleOptions,"module options");
   if (model.baseUrl !== undefined) throw new Error("Custom provider endpoints cannot be exported with the current runtime.");
   if (!Array.isArray(raw.enabledModules) || raw.enabledModules.length > Object.keys(MODULE_REGISTRY).length) {
     throw new Error("Invalid enabled modules.");
@@ -55,21 +54,7 @@ export function validateExportConfig(input: unknown): HarnessConfig {
     if (modules.includes(id)) throw new Error("Duplicate harness module.");
     modules.push(id);
   }
-  const moduleOptions: HarnessConfig["moduleOptions"] = {};
-  for (const [id, value] of Object.entries(options)) {
-    if (!modules.includes(id as ModuleId)) throw new Error("Unknown or inactive module options.");
-    const entry = object(value, "module option");
-    const defaults = MODULE_REGISTRY[id as ModuleId].defaultOptions;
-    const validated: Record<string, string | number | boolean> = {};
-    for (const [key, option] of Object.entries(entry)) {
-      if (!Object.hasOwn(defaults,key) || typeof defaults[key] !== typeof option) throw new Error("Unsupported module option.");
-      if (typeof option === "string") validated[key] = safeString(option,"module option",500,true);
-      else if (typeof option === "number") validated[key] = number(option,"module option",0,100_000,false);
-      else if (typeof option === "boolean") validated[key] = option;
-      else throw new Error("Unsupported module option.");
-    }
-    moduleOptions[id] = validated;
-  }
+  const moduleOptions = validateModuleOptions(modules, raw.moduleOptions);
   const slug = safeString(raw.slug,"harness slug",80);
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(slug)) throw new Error("Invalid harness slug.");
   return {

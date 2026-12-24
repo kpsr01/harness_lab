@@ -9,6 +9,7 @@
  */
 
 import type * as debrief from "../debrief.js";
+import type * as evolution from "../evolution.js";
 import type * as experiments from "../experiments.js";
 import type * as health from "../health.js";
 import type * as workerAuth from "../workerAuth.js";
@@ -21,6 +22,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   debrief: typeof debrief;
+  evolution: typeof evolution;
   experiments: typeof experiments;
   health: typeof health;
   workerAuth: typeof workerAuth;

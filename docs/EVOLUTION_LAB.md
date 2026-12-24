@@ -1,0 +1,18 @@
+# Evolution Lab
+
+Evolution is a **bounded, explicitly authorized study**, not a new paid LLM planner. It adaptively adds exactly one approved module per training round and runs the same task against the current incumbent in two isolated Daytona sandboxes via the existing Mastra/Pi workflow. An independently graded, non-regressing score improvement wins; if correctness is tied and the selected objective is cost or latency, a 10% improvement wins. No mutation is proposed by a model. The next approved module is selected deterministically using training-only evidence (failed checks, model calls, tool calls or input tokens) or the operator's selected order. The final held-out task is never used in selection.
+
+## Deployment contract
+
+- Deploy Convex functions/schema and the Next app.
+- Set matching `HARNESS_LAB_WORKER_TOKEN` and `HARNESS_LAB_APP_ORIGIN` in **both** Convex deployment and Next runtime. The latter is the exact trusted public HTTPS app origin, not a caller-provided Host header. Disable deployment protection for the authenticated worker callback or configure appropriate infrastructure access.
+- Configure the signed visitor session (or optional operator sign-in), Daytona provider, and at least one server model provider on Next. Evolution refuses BYOK since no personal API credentials are persisted for scheduled worker invocations.
+- Vercel must expose `VERCEL_GIT_COMMIT_SHA` (or the immutable `VERCEL_DEPLOYMENT_ID`) to runtime. For other HTTPS deployment environments set `HARNESS_LAB_RUNTIME_REVISION` to an immutable build identifier (change this on every runtime/config code revision).
+- The study freezes the baseline harness configuration, both task source snapshots, instructions, evaluator version and evaluator file hashes, and runtime build revision. A changed task, evaluator, or runtime prevents later paid launches; the previous results remain preserved.
+- Only one active study; 1–5 approved module rounds, plus one held-out pair; each pair reserves two lane model caps, upper budget $15. Model prices/estimates are guarded by the existing runner and checked at each pair. Actual provider bill may differ; this is **not a hard billing guarantee** and remote sandbox/partner costs are excluded. Missing measured model cost or budget overshoot stops the study. No retry of a lost launch is attempted automatically.
+- Browser closure does not stop server orchestration. Convex schedules each dispatch, reserves atomically, checks the existing worker lease and adopts the independent grading results. A missing callback expires in 90 seconds. Owner or operator cancellation prevents new dispatch and requests stop of an attached running experiment. Private study links require the original signed visitor session or the existing deployment-wide operator session. Visitor identity is pseudonymous and not returned to clients.
+- A completed study may be explicitly published by its visitor owner or an operator. The public summary contains seeded task identifiers, model label, module lineage, aggregate paired metrics and outcome only. Raw prompts, deployment origin, private experiment IDs and access capabilities, errors, and traces remain private.
+
+## Interpretation
+
+A single paired trial per module is an exploratory result, not a causal or statistically significant finding. A held-out score regression invalidates any claim that the training champion generalizes. A held-out tie or incomplete pair does not validate improvement. An unchanged champion's final pair is an identical-configuration control. Each partner module still needs genuine observed execution; enabling a module is not proof it was used. Cold Supermemory is not a cross-session memory experiment.

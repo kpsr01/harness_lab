@@ -31,6 +31,10 @@ export function getSeededTasks(): TaskManifest[] {
   const firecrawlDir = path.join(root, "challenges", "firecrawl-buildbreak-spec");
   const memoryDir = path.join(root, "challenges", "react-kanban-memory-followup");
 
+  const billingDir = path.join(root, "challenges", "billing-idempotency-regression");
+  const configDir = path.join(root, "challenges", "config-resolution-navigation");
+  const queueDir = path.join(root, "challenges", "queue-recovery-holdout");
+
   return [
     {
       slug: "react-kanban-bugfix",
@@ -54,6 +58,51 @@ export function getSeededTasks(): TaskManifest[] {
       snapshotHash: computeDirectoryHash(kanbanDir),
       evaluatorVersion: "kanban-grader@2.0.0",
       recommendedModules: ["plan_mode", "goal_mode", "parallel_tools", "anchor_browser"],
+      defaultMemoryMode: "cold",
+    },
+    {
+      slug: "billing-idempotency-regression",
+      title: "Billing Webhook: Duplicate Credit Regression",
+      category: "backend-regression",
+      difficulty: "intermediate",
+      description: "Real-issue-inspired local reproduction of Open SaaS #688: make concurrent payment-event retries idempotent with atomic credit grants and rollback.",
+      instructions: "Fix the credit-delivery incident in README.md. Use the existing transactional store, keep public exports and behavior, and ensure simultaneous duplicate delivery never grants extra credits. Preserve legitimate independent grants, validation, rollback and ignored-event behavior. Run npm test and add focused regression tests. No provider network, real payments, or credentials are needed.",
+      workspaceDir: billingDir,
+      graderDir: path.join(root, "graders", "billing-idempotency-regression"),
+      baseCommit: "frozen-benchmark-pack-v1",
+      snapshotHash: computeDirectoryHash(billingDir),
+      evaluatorVersion: "billing-grader@1.0.0",
+      recommendedModules: ["plan_mode", "verification_loop", "diff_inspector"],
+      defaultMemoryMode: "cold",
+    },
+    {
+      slug: "config-resolution-navigation",
+      title: "Monorepo: Broken Profile Inheritance",
+      category: "repo-navigation",
+      difficulty: "advanced",
+      description: "Original multi-package config incident: trace shared resolution across CLI, runner and devserver; repair recursive inheritance without breaking other consumers.",
+      instructions: "Investigate the deployment incident in README.md. Find the shared configuration contract and package ownership docs; fix profile inheritance and deep merging at the root cause, preserving all public caller interfaces. Cover sparse nested overrides, explicit falsy values, arrays, missing and cyclic profiles, result isolation, and unsafe property names as specified. Run npm test and add regression checks. No external calls or dependencies are required.",
+      workspaceDir: configDir,
+      graderDir: path.join(root, "graders", "config-resolution-navigation"),
+      baseCommit: "frozen-benchmark-pack-v1",
+      snapshotHash: computeDirectoryHash(configDir),
+      evaluatorVersion: "config-grader@1.0.0",
+      recommendedModules: ["code_search", "plan_mode", "multi_edit", "verification_loop"],
+      defaultMemoryMode: "cold",
+    },
+    {
+      slug: "queue-recovery-holdout",
+      title: "Held-out: Recover a Crashed Worker Queue",
+      category: "backend-regression",
+      difficulty: "advanced",
+      description: "Original held-out queue reliability incident: reclaim crashed leases, reject stale acknowledgements, bound retries and preserve payload isolation.",
+      instructions: "Repair the recoverable export-worker queue to meet the API contract in README.md. A crashed worker must not strand a job, stale workers must not change reclaimed jobs, and retries must respect the attempt limit. Preserve existing valid behavior and object isolation. Use the injected fake clock for deterministic tests; no external queues or APIs are required. Run npm test and add focused regressions.",
+      workspaceDir: queueDir,
+      graderDir: path.join(root, "graders", "queue-recovery-holdout"),
+      baseCommit: "frozen-benchmark-pack-v1",
+      snapshotHash: computeDirectoryHash(queueDir),
+      evaluatorVersion: "queue-grader@1.0.0",
+      recommendedModules: ["plan_mode", "verification_loop", "read_before_edit"],
       defaultMemoryMode: "cold",
     },
     {

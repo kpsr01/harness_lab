@@ -78,7 +78,39 @@ const evaluationValidator = v.object({
   checks: v.array(evalCheckValidator),
 });
 
+const evolutionTaskValidator = v.object({
+  slug: v.string(), snapshotHash: v.string(), baseCommit: v.string(), evaluatorVersion: v.string(),
+  evaluatorHash: v.string(), instructionsHash: v.string(), fingerprint: v.string(),
+});
+const evolutionScoreValidator = v.object({
+  score: v.union(v.number(), v.null()), passed: v.union(v.boolean(), v.null()),
+  totalChecks: v.union(v.number(), v.null()), passedChecks: v.union(v.number(), v.null()),
+  elapsedMs: v.union(v.number(), v.null()), costUsd: v.union(v.number(), v.null()),
+  toolCalls: v.union(v.number(),v.null()), modelCalls: v.union(v.number(),v.null()), inputTokens:v.union(v.number(),v.null()),
+});
+const evolutionTrialValidator = v.object({
+  kind: v.union(v.literal("training"), v.literal("holdout")),
+  module: v.optional(v.string()), proposalReason:v.optional(v.string()), status: v.union(v.literal("reserved"), v.literal("running"), v.literal("completed"), v.literal("failed"), v.literal("cancelled")),
+  taskFingerprint: v.string(), incumbentFingerprint: v.string(), candidateFingerprint: v.optional(v.string()),
+  baselineJson: v.optional(v.string()), candidateJson: v.optional(v.string()),
+  experimentId: v.optional(v.id("experiments")), readToken: v.optional(v.string()),
+  dispatchDeadline: v.number(), startedAt: v.optional(v.number()), completedAt: v.optional(v.number()),
+  decision: v.optional(v.union(v.literal("accepted"),v.literal("rejected"),v.literal("inconclusive"),v.literal("validated"),v.literal("regressed"),v.literal("unchanged"))),
+  reason: v.optional(v.string()), baseline: v.optional(evolutionScoreValidator), variant: v.optional(evolutionScoreValidator),
+});
 export default defineSchema({
+  evolutionStudies: defineTable({
+    guestOwnerId:v.optional(v.string()),
+    status: v.union(v.literal("queued"),v.literal("running"),v.literal("completed"),v.literal("failed"),v.literal("cancelled")),
+    runtimeFingerprint:v.string(), baselineJson: v.string(), championJson: v.string(), initialFingerprint: v.string(), championFingerprint: v.string(),
+    training: evolutionTaskValidator, holdout: evolutionTaskValidator,
+    trainingTaskSlug: v.string(), holdoutTaskSlug: v.string(),
+    modules: v.array(v.string()), rounds: v.number(), budgetUsd: v.number(), reservedUsd: v.number(), pairReserveUsd: v.number(),
+    objective: v.union(v.literal("correctness"),v.literal("cost"),v.literal("latency")), sandboxBackend:v.literal("daytona"),
+    appOrigin: v.string(), trials: v.array(evolutionTrialValidator), createdAt: v.number(), updatedAt: v.number(),
+    error: v.optional(v.string()), publishedAt:v.optional(v.number()),
+  }).index("by_createdAt",["createdAt"]).index("by_status",["status"]).index("by_publishedAt",["publishedAt"]).index("by_guest_createdAt",["guestOwnerId","createdAt"]),
+
   harnesses: defineTable({
     name: v.string(),
     slug: v.string(),
@@ -103,6 +135,8 @@ export default defineSchema({
       v.literal("react-ui-bugfix"),
       v.literal("docs-implementation"),
       v.literal("memory-followup"),
+      v.literal("backend-regression"),
+      v.literal("repo-navigation"),
       v.literal("custom"),
     ),
     difficulty: v.union(v.literal("intermediate"), v.literal("advanced")),
@@ -151,6 +185,7 @@ export default defineSchema({
     // Explicit publication only for new seeded demos. Legacy seeded runs remain
     // visible; all custom tasks and unshared new experiments are private.
     publicDemo: v.optional(v.boolean()),
+    guestOwnerId: v.optional(v.string()),
     readToken: v.optional(v.string()),
     cancelRequestedAt: v.optional(v.number()),
     leaseExpiresAt: v.optional(v.number()),
@@ -159,6 +194,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_createdAt", ["createdAt"])
+    .index("by_public_createdAt", ["publicDemo", "createdAt"])
     .index("by_taskSlug", ["taskSlug", "createdAt"])
     .index("by_status", ["status"]),
 

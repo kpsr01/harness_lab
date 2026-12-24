@@ -26,6 +26,7 @@ describe("Anchor Browser documented session flow", () => {
     const result = await inspectUrlWithAnchorBrowser({
       url: "https://example.org/api/preview/42?token=private",
       task: "inspect CSS",
+      viewportWidth: 390, viewportHeight: 844,
     });
     expect(result.url).toBe("https://example.org/api/preview/42");
     expect(JSON.parse(result.summary)).toEqual(snapshot);
@@ -33,6 +34,7 @@ describe("Anchor Browser documented session flow", () => {
     expect(mockFetch.mock.calls[1][0]).toContain("/tools/execute-code?sessionId=session-1");
     const snippet = JSON.parse(mockFetch.mock.calls[1][1].body).code;
     expect(snippet).toContain("getComputedStyle");
+    expect(snippet).toContain("setViewportSize({ width: 390, height: 844 })");
     expect(snippet).not.toContain("inspect CSS");
     expect(mockFetch.mock.calls[2][1].method).toBe("DELETE");
   });

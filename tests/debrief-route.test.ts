@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { makeSessionCookie } from "@/lib/security/operator-session";
+import { makeGuestCookie } from "@/lib/security/guest-session";
 import type { AiDebrief, DebriefState } from "@/lib/analysis/comparison-debrief";
 
 const mocks = vi.hoisted(() => ({
@@ -41,6 +42,7 @@ function request(mode: string, authenticated = false, token = "read-token", orig
 describe("debrief route claim and authorization", () => {
   beforeEach(() => {
     vi.stubEnv("HARNESS_LAB_ACCESS_TOKEN", "authorized-operator-token-at-least-32chars");
+    vi.stubEnv("HARNESS_LAB_WORKER_TOKEN", "synthetic-worker-token-at-least-32chars");
     mocks.row = null;
     mocks.state = {experiment:{status:"completed", runMode:"live", changedVariables:[]}, baselineRun:run, challengerRun:run, baselineEvents:[], challengerEvents:[]};
     mocks.query.mockReset().mockImplementation(async (fn, args) => getFunctionName(fn).includes("getExperimentLiveState") ? (args.readToken === "read-token" ? mocks.state : null) : mocks.row);
@@ -63,6 +65,14 @@ describe("debrief route claim and authorization", () => {
     expect((await POST(request("cached"),params)).status).toBe(200);
     expect(mocks.generate).not.toHaveBeenCalled();
     expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+  it("allows a signed visitor to generate once without the operator credential", async () => {
+    const visitor = new Request("https://lab.test/api/experiments/experimentA/debrief", {
+      method:"POST",headers:{"content-type":"application/json",cookie:`harness_guest_session=${makeGuestCookie()}`},
+      body:JSON.stringify({mode:"generate",readToken:"read-token"}),
+    });
+    expect((await POST(visitor,params)).status).toBe(200);
+    expect(mocks.generate).toHaveBeenCalledTimes(1);
   });
   it("serves the cached result after one model call", async () => {
     const first = await POST(request("generate",true),params);

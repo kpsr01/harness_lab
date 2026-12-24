@@ -1,6 +1,6 @@
 # Harness Lab — Agent Wind Tunnel
 
-**A live experimental workstation for designing coding-agent harnesses.**
+**The wind tunnel for coding agents. Design, compare and evolve harnesses using real evidence.**
 
 Freeze the model and repo snapshot. Add a single tool, memory layer, or runtime policy. Watch two Pi-core agents work in parallel, compare verified outcomes, inspect the evidence, then refine and rerun. Built for **Convex Build Break Week 2**.
 
@@ -8,11 +8,16 @@ Freeze the model and repo snapshot. Add a single tool, memory layer, or runtime 
 
 ## What to explore
 
+- **Evolution Lab:** trigger a durable, budgeted, evidence-guided search through approved harness modules. Each generation is an actual paired run; observe branching lineage, accepted/rejected changes, cost/time Pareto front and a separate frozen queue holdout. Close the browser without losing the study. Optionally publish a sanitized completed summary.
+- **Context Microscope:** compare per-turn context growth, categorized serialized bytes, provider-reported input, output, cache and reasoning token totals, and compaction deltas. Category byte counts are not exact token attribution.
+- **Tunable modules:** adjust supported, range-checked options (goal retries, context compaction, retrieval limits, browser viewport) and export the effective configuration.
+- **Frozen benchmark pack:** six seeded challenges, including a compact original reproduction of a real open-source duplicate-credit bug, multi-file configuration navigation and a separate worker-queue transfer test. [Provenance and frozen hashes](docs/benchmark-pack.md).
+
 - **Experiment Arena:** task and control/challenger blueprints, module selection, live comparison, advanced configuration, and published experiment history.
 - **Harness X-Ray:** synchronized recorded or live execution timelines, partner/error/repetition evidence, and an evidence-based suggestion for the next single-variable experiment.
-- **Comparison debrief:** deterministic result summary with links into the trace; operators can optionally request one bounded AI interpretation of the sanitized evidence. Not a causal judge and not a substitute for deterministic grading.
-- **Ablation study:** a three-pair repeat sequence with identical task/model/settings and a single module change, explicit operator cost bounds, medians, ranges, and incomplete-trial reporting.
-- **Bring your own model keys:** OpenAI and Gemini inputs on the Models step. An operator can race both providers simultaneously, with request-scoped API keys that are not persisted or exported. API billing is separate from consumer subscriptions.
+- **Comparison debrief:** deterministic result summary with links into the trace; visitors can optionally request one bounded AI interpretation of the sanitized evidence. Not a causal judge and not a substitute for deterministic grading.
+- **Ablation study:** a three-pair repeat sequence with identical task/model/settings and a single module change, explicit experiment budget, medians, ranges, and incomplete-trial reporting.
+- **Bring your own model keys:** OpenAI and Gemini inputs on the Models step. A visitor can race both providers simultaneously, with request-scoped API keys that are not persisted or exported. API billing is separate from consumer subscriptions.
 - **Public pinned GitHub code:** choose a small public repo and full commit SHA as a custom starting snapshot. Both agents get the same archive; strict size/type/path checks and no local backend. Custom runs stay private.
 - **Cross-session memory:** select an authorized private previous live run with actual memory writes, and test a related held-out task in a new role-isolated namespace. A synthetic archive mode is separately labeled. Live provider smoke testing remains necessary.
 - **Portable harness:** export the actual selected compatible configuration and shared Pi runtime for use in a fresh Daytona sandbox. An old configuration exported against a newer engine is not bit-for-bit historical reproduction.
@@ -29,7 +34,8 @@ Freeze the model and repo snapshot. Add a single tool, memory layer, or runtime 
 | Mastra | Workflow for real paired execution and comparison synthesis, outside the Pi runtime |
 | Sentry | Optional redacted error capture and operation tracing |
 | Instabox | Optional alternate VM backend; configuration and live validation required |
-| WorkOS | Optional AuthKit operator login, limited to explicitly allowlisted identities |
+| WorkOS | Optional AuthKit admin login, limited to explicitly allowlisted identities |
+| Composio | Optional configured admin-only GitHub issue intake via documented read-only proxy and explicit allowlist |
 
 Partner configuration and successful runtime evidence are distinct. The current production deployment was originally verified with Convex, Daytona and Firecrawl; other new/updated adapters require their own live smoke test. Never count a credential flag or dependency alone as a successful integration.
 
@@ -44,9 +50,9 @@ npm test
 npm run build
 ```
 
-For local development, create or link a **development** Convex deployment using the approved CLI environment. Copy variable names from `.env.example` into `.env.local`. Configure your server-only operator and worker secrets, the matching Convex worker secret, one LLM, and remote provider credentials for live launches. Set `HARNESS_LAB_ALLOW_LOCAL=1` only in trusted offline development; it is not true isolation and cannot be used in hosted production.
+For local development, create or link a **development** Convex deployment using the approved CLI environment. Copy variable names from `.env.example` into `.env.local`. Configure your server-only worker secret in both Next.js and Convex, the trusted HTTPS app origin for scheduled Evolution callbacks, one LLM and remote provider credentials. Optional admin secret is only for private integrations. Set `HARNESS_LAB_ALLOW_LOCAL=1` only in trusted offline development; it is not true isolation and cannot be used in hosted production.
 
-Run `npm run dev`. Guests can view a curated, recorded genuine live experiment without creating a run or incurring model charges. Operators can start new bounded experiments.
+Run `npm run dev`. Visitors can inspect recordings without spending model credits, or start real comparisons and Evolution studies with an automatically issued signed visitor session. No access token or sign-in is required for these workflows. Run/model budgets and existing sandbox/concurrency safety controls still apply, with no added visitor daily quota. Personal credentials remain request-scoped and private runs remain access-controlled.
 
 Read [the paired deployment checklist](docs/DEPLOYMENT_CHECKLIST.md) before deploying this update; the app and Convex functions must be upgraded together.
 
@@ -65,7 +71,9 @@ Run `HARNESS_LAB_REQUIRE_BROWSER=1 npm test` on a machine with a working Playwri
 
 1. Open the arena with the minimal control and a challenger. Select one module and view the config difference.
 2. Show the real original Firecrawl race (0/6 vs 6/6). Expand the visual debrief and click a source trace event. Explain that four modules differed in that historical run, so it motivates rather than proves the proposed ablation.
-3. With a configured operator, launch a fresh single-module race or a bounded three-pair study. Watch both event streams and the verification.
+3. Launch a fresh single-module race or three-pair study from the guest session, or open Evolution Lab to see a real study evolve through an approved module set and a reserved held-out task. Watch both event streams and the verification.
 4. Promote a candidate to the next control and export its real harness.
 
 See [experiment research and methodology](docs/EXPERIMENT_DESIGN.md) for references, limitations and actual original deployment measurements. Refresh `hackathon.md` only with demonstrated results.
+
+See [Evolution deployment and interpretation](docs/EVOLUTION_LAB.md) and [partner evidence](docs/PARTNER_EVIDENCE.md).

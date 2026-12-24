@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { createWorkerConvexClient, getWorkerToken } from "@/lib/worker/convex-client";
-import { boundedJson, isSameOrigin, requireOperator } from "@/lib/security/operator-session";
+import { boundedJson, isSameOrigin } from "@/lib/security/operator-session";
+import { requireRunner } from "@/lib/security/guest-session";
 import { buildComparisonDebrief, validateAiDebrief, type ComparisonDebrief } from "@/lib/analysis/comparison-debrief";
 import { debriefProviderConfigured, generateAiDebrief } from "@/lib/analysis/generate-debrief";
 
@@ -32,7 +33,7 @@ export async function POST(request: Request, context: {params: Promise<{id: stri
     if (!["cached", "generate"].includes(body.mode ?? "") || (body.readToken !== undefined && (typeof body.readToken !== "string" || body.readToken.length > 128))) throw new Error();
   } catch { return json({error: "Invalid debrief request."}, 400); }
   if (body.mode === "generate") {
-    const denied = requireOperator(request);
+    const denied = requireRunner(request);
     if (denied) return denied;
   }
   const {id} = await context.params;

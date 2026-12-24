@@ -40,7 +40,8 @@ export type PartnerId =
   | "mastra"
   | "instabox"
   | "sentry"
-  | "workos";
+  | "workos"
+  | "composio";
 
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high";
 
@@ -108,7 +109,7 @@ export interface ConfigDiffItem {
 export interface TaskManifest {
   slug: string;
   title: string;
-  category: "react-ui-bugfix" | "docs-implementation" | "memory-followup" | "custom";
+  category: "react-ui-bugfix" | "docs-implementation" | "memory-followup" | "backend-regression" | "repo-navigation" | "custom";
   difficulty: "intermediate" | "advanced";
   description: string;
   instructions: string;
@@ -188,7 +189,16 @@ export interface PartnerReadiness {
   requiredEnvVars: string[];
   missingEnvVars: string[];
   mode: "configured" | "unconfigured";
-  evidence?: { status: "observed" | "failed" | "untested"; detail: string };
+  evidence?: {
+    status: "observed" | "failed" | "untested";
+    detail: string;
+    source?: "public-live" | "mock-contract";
+    observedAt?: number;
+    successes?: number;
+    failures?: number;
+    experimentId?: string;
+    inspectedRuns?: number;
+  };
   docsUrl: string;
 }
 

@@ -1,0 +1,20 @@
+.module-settings { border: 1px solid var(--border-subtle, #30343b); border-radius: 10px; margin-block: 10px; background: var(--bg-surface, #14171d); color: var(--text-primary,#fff); }
+.module-settings summary { display: flex; align-items: center; gap: 8px; padding: 12px; cursor: pointer; font-size: 12px; font-weight: 600; list-style: none; }
+.module-settings summary::-webkit-details-marker { display: none; }
+.module-settings summary::after { content: "+"; margin-left: 2px; color: var(--text-secondary,#aaa); font-size: 15px; }
+.module-settings[open] summary::after { content: "−"; }
+.module-settings summary:focus-visible, .module-settings input:focus-visible, .module-settings button:focus-visible { outline: 2px solid var(--accent-emerald,#16c793); outline-offset: 2px; }
+.module-settings-badge { margin-left: auto; font-weight: 500; font-size: 10px; color: var(--text-secondary,#aaa); background: var(--bg-hover,#252831); border-radius: 5px; padding: 3px 6px; }
+.module-settings-intro { color: var(--text-secondary,#aaa); font-size: 11px; line-height: 1.55; margin: 0 12px 14px; }
+.module-settings-group { margin: 0 12px 14px; padding: 10px; min-width: 0; border: 1px solid var(--border-subtle,#30343b); border-radius: 8px; }
+.module-settings-group legend { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary,#aaa); padding-inline: 5px; }
+.module-settings-control + .module-settings-control { margin-top: 14px; border-top: 1px solid var(--border-subtle,#30343b); padding-top: 12px; }
+.module-settings-label { display:flex; gap: 5px; align-items: center; font-size: 11px; font-weight: 500; }
+.module-settings-label label { flex:1; }
+.module-settings-value { color: var(--accent-emerald,#16c793); font-weight: 700; white-space:nowrap; }
+.module-settings-value small { color: var(--text-secondary,#aaa); font-weight:400; }
+.module-settings-control input[type="range"] { display:block; width:100%; margin: 6px 0 2px; min-height: 20px; accent-color: var(--accent-emerald,#16c793); cursor: pointer; }
+.module-settings-range { display:flex; justify-content: space-between; color: var(--text-secondary,#aaa); font-size: 9px; }
+.module-settings-help { margin-top: 5px; line-height: 1.45; font-size:10px; color:var(--text-secondary,#aaa); }
+.module-settings-reset { color:var(--text-secondary,#aaa); border:0; background: transparent; cursor:pointer; display:grid; place-items:center; padding:4px; border-radius:4px; }
+.module-settings-reset:hover { color:var(--text-primary,#fff); background:var(--bg-hover,#252831); }

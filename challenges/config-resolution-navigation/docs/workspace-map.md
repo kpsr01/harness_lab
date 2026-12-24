@@ -1,0 +1,12 @@
+# Packages
+- packages/config/src/index.mjs owns the public config API.
+- packages/config/src/profile.mjs owns inheritance traversal.
+- packages/config/src/merge.mjs owns individual layer merging.
+- packages/config/src/schema.mjs contains defaults/schema metadata for fixture tools.
+- packages/config/src/format.mjs handles presentation only; not resolution.
+- packages/cli/src/show-config.mjs consumes effective config for operators.
+- packages/runner/src/plan.mjs transforms effective config into a deployment plan.
+- packages/runner/src/regions.mjs validates regions in an independent health-check utility.
+- packages/devserver/src/options.mjs consumes effective config for local preview.
+- packages/devserver/src/url.mjs is a URL formatting helper, not config resolution.
+- fixtures/team-project.json and fixtures/minimal-project.json are source-independent examples.

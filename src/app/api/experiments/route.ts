@@ -2,7 +2,8 @@ import { after, NextResponse } from "next/server";
 import { launchRecordedReplayExperiment } from "@/lib/replay/recorded-experiment";
 import { captureRedactedError, redactSensitiveText } from "@/lib/partners/sentry";
 import { launchLiveExperiment } from "@/lib/worker/experiment-worker";
-import { boundedJson, isSameOrigin, requireOperator } from "@/lib/security/operator-session";
+import { boundedJson, isSameOrigin, isOperatorAuthenticated } from "@/lib/security/operator-session";
+import { guestOwnerId, requireRunner } from "@/lib/security/guest-session";
 import { validateLaunch } from "@/lib/security/launch-validation";
 import { type ProviderKeys, redactRequestKeys } from "@/lib/security/provider-keys";
 
@@ -34,17 +35,19 @@ export async function POST(request: Request) {
       const replay = await launchRecordedReplayExperiment();
       return NextResponse.json({ experimentId: replay.experimentId, mode: "replay" });
     }
-    const denied = requireOperator(request);
+    const denied = requireRunner(request);
     if (denied) return denied;
     const input = validateLaunch(body);
     ephemeralKeys = input.providerKeys;
-    const created = await launchLiveExperiment({ ...input, appOrigin: getTrustedAppOrigin(request) });
+    const owner = isOperatorAuthenticated(request) ? undefined : guestOwnerId(request) ?? undefined;
+    const created = await launchLiveExperiment({ ...input, guestOwnerId: owner, appOrigin: getTrustedAppOrigin(request) });
     after(async () => { await created.runPromise; });
     return NextResponse.json({
       experimentId: created.experimentId,
       baselineRunId: created.baselineRunId,
       challengerRunId: created.challengerRunId,
       privateReadToken: created.privateReadToken,
+      manageToken: created.manageToken,
       mode: "live",
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
