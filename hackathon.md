@@ -3,17 +3,17 @@
 - **Project:** Harness Lab
 - **Event:** Build Break
 - **What it does:** Interactive coding-agent harness laboratory for designing, running, and independently evaluating Pi-core baseline vs. challenger agents side by side in isolated sandboxes with real-time Convex streaming.
-- **Live app:** not deployed
+- **Live app:** https://harness-lab-plum.vercel.app
 - **Repo:** https://github.com/kpsr01/harness_lab
-- **Frontend:** not deployed
-- **Convex deployment:** not deployed
+- **Frontend:** Vercel
+- **Convex deployment:** https://colorful-narwhal-887.convex.cloud
 - **Components:** none
 - **Partner stack:** convex, firecrawl, daytona, composio, mastra, revyl, supermemory, sentry, instabox, anchorbrowser
 - **Convex features:** schema, tables, indexes, queries, mutations, realtime queries
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-24T06:34:06Z
-- **Last updated:** 2026-12-24T06:57:20Z
+- **Last updated:** 2026-12-24T07:52:34Z
 
 ## Partner evidence
 
@@ -30,5 +30,8 @@
 
 ## Log
 
-### 2026-12-24 - working tree
+### 2026-12-24 - 1546b36
 Built Harness Lab V1 on the Next.js + TypeScript + Convex foundation. Implemented the authoritative Convex schema and reactive queries/mutations for versioned harnesses, tasks, paired experiments, runs, streaming events, and memory audit snapshots (`convex/schema.ts`, `convex/experiments.ts`). Built the unified modular Pi core runner (`@earendil-works/pi-agent-core`, `@earendil-works/pi-ai`, `@earendil-works/pi-schema`) with a clean 4-tool sequential baseline (`read`, `write`, `edit`, `bash`) and 9 toggleable harness modules (`src/lib/agent/pi-runner.ts`, `src/lib/modules/registry.ts`). Added isolated sandbox backends (`local-isolated`, Daytona, Instabox), partner adapters (Mastra, Supermemory, Anchor Browser, Firecrawl, Composio, Revyl, Sentry), three seeded coding challenges with independent hidden graders (`challenges/`, `graders/`), a server-side paired execution worker with cancellation and bounded concurrency (`src/lib/worker/experiment-worker.ts`), a runnable TypeScript harness exporter (`src/lib/export/harness-exporter.ts`), a clearly labeled recorded replay streamer (`src/lib/replay/recorded-experiment.ts`), and the side-by-side workstation UI (`src/components/HarnessLabApp.tsx`, `src/components/RunLane.tsx`, `src/components/HarnessBuilder.tsx`). Convex features: schema, tables, indexes, queries, mutations, realtime queries.
+
+### 2026-12-24 - working tree
+Deployed Harness Lab to production on Vercel (`https://harness-lab-plum.vercel.app`) backed by Convex production deployment (`https://colorful-narwhal-887.convex.cloud`) and published the public repository at `https://github.com/kpsr01/harness_lab`.
