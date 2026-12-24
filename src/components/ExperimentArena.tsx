@@ -5,6 +5,8 @@ import {
   GitFork, Play, Plus, Settings2, ShieldCheck, Terminal,
 } from "lucide-react";
 import { useState } from "react";
+import { SponsorLabProof } from "./SponsorProof";
+import type { SponsorLabId } from "@/lib/modules/sponsor-labs";
 import type { ConfigDiffItem, HarnessConfig, ModuleId, PartnerReadiness, SandboxBackend } from "@/lib/types/harness";
 import { hasCompleteGrade } from "@/lib/grader/validity";
 import { MODULE_LIST, PROVIDER_MODELS } from "@/lib/modules/registry";
@@ -63,6 +65,7 @@ function LaneBlueprint({ harness, role, children }: { harness: HarnessConfig; ro
   return <article className={`demo-lane demo-${role}`}>
     <div className="demo-lane-heading"><div className="demo-lane-letter">{role === "baseline" ? "A" : "B"}</div><div><h2>{role === "baseline" ? "Baseline" : "Challenger"}</h2><p>{role === "baseline" ? "Control harness" : "Your modified harness"}</p></div><span className="demo-model">{model}</span></div>
     <div className="demo-core"><span className="demo-core-icon"><Terminal size={19}/></span><div><strong>Pi agent core</strong><div className="demo-tool-list">{["read","write","edit","bash"].map(tool => <code key={tool}>{tool}</code>)}</div></div></div>
+    {harness.enabledModules.includes("anchor_browser")&&<span className="demo-module selected"><Check size={13}/> {harness.moduleOptions.anchor_browser?.inspectionMode===1?"DOM code mode":"Normal browser snapshot"}</span>}
     {role === "baseline" ? <div className="demo-vanilla">{harness.enabledModules.length ? harness.enabledModules.map(id => <span key={id} className="demo-module selected"><Check size={13}/> {moduleTitle(id)}</span>) : <><span className="demo-empty-dot"/><span>No additional capabilities</span></>}</div> : children}
   </article>;
 }
@@ -70,7 +73,7 @@ function LaneBlueprint({ harness, role, children }: { harness: HarnessConfig; ro
 export function ExperimentArena({
   tasks, selectedTaskSlug, baseline, challenger, partners, sandboxBackend, configDiff,
   recent, loading, launching, launchReady, authenticated, isolatedModule, publishDemo, onPublishDemo, onStudy, onChooseTask, onToggleModule,
-  onIsolateModule, onLaunch, onConfigure, onModelKeys, onOpenExperiment, onPartners,
+  onIsolateModule, onLaunch, onConfigure, onModelKeys, onOpenExperiment, onPartners, onSponsorLab,
 }: {
   tasks: ArenaTask[];
   selectedTaskSlug: string;
@@ -96,23 +99,9 @@ export function ExperimentArena({
   onModelKeys: () => void;
   onOpenExperiment: (id: string) => void;
   onPartners: () => void;
+  onSponsorLab: (id:SponsorLabId)=>void;
 }) {
   const activeTask = tasks.find((task) => task.slug === selectedTaskSlug);
-  const completedLive = recent.filter((experiment) => experiment.runMode === "live" && experiment.status === "completed" && experiment.baselineRun?.status === "completed" && experiment.challengerRun?.status === "completed" && hasCompleteGrade(experiment.baselineRun.evaluation) && hasCompleteGrade(experiment.challengerRun.evaluation));
-  // Feature an illustrative, explicitly labeled measured run. Prefer a
-  // single module change with matching evaluators over a multi-variable result.
-  // Other completed results, including regressions, remain available in History.
-  const improved = (experiment: ArenaExperiment) => {
-    const a = experiment.baselineRun?.evaluation, b = experiment.challengerRun?.evaluation;
-    return hasCompleteGrade(a) && hasCompleteGrade(b) && a.totalChecks === b.totalChecks
-      && a.evaluatorVersion === b.evaluatorVersion && b.passedChecks > a.passedChecks;
-  };
-  const singleModule = (experiment: ArenaExperiment) => experiment.changedVariables?.length === 1
-    && experiment.changedVariables[0].category === "module";
-  const latest = completedLive.find(experiment => experiment.taskSlug === "react-kanban-memory-followup" && singleModule(experiment) && improved(experiment))
-    ?? completedLive.find(experiment => singleModule(experiment) && improved(experiment))
-    ?? completedLive.find(experiment => experiment.taskSlug === "firecrawl-buildbreak-spec" && improved(experiment))
-    ?? completedLive.find(experiment => experiment.taskSlug === selectedTaskSlug) ?? completedLive[0];
   const [allModules, setAllModules] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const ready = partners.filter((partner) => partner.configured).length;
@@ -127,7 +116,7 @@ export function ExperimentArena({
     <div className="demo-wrap">
       <header className="demo-head">
         <div><h1>Build a better<br className="demo-title-break"/> coding agent<span className="demo-title-period">.</span></h1><p>Same task, two harnesses. Change the tools, watch them run, measure what actually improves.</p></div>
-        {latest && <button className="demo-replay" onClick={() => onOpenExperiment(latest._id)}><span className="demo-replay-top"><span>{singleModule(latest) ? `Recorded: ${latest.changedVariables![0].field}` : "Recorded experiment"}</span><ArrowUpRight size={16}/></span><span className="demo-replay-metrics"><strong>{score(latest.baselineRun)}</strong><ArrowRight size={20}/><strong>{score(latest.challengerRun)}</strong><span>checks<br/>passed</span></span><span className="demo-replay-bottom"><Play size={13} fill="currentColor"/> Watch the real run</span></button>}
+        <SponsorLabProof recent={recent} partners={partners} launching={launching} onLoad={onSponsorLab} onReplay={onOpenExperiment}/>
       </header>
       <section className="demo-workbench" aria-label="Build a comparison">
         <div className="demo-task">
@@ -161,7 +150,7 @@ export function ExperimentArena({
           <div className="demo-isolate"><label htmlFor="isolate-module">Isolate one module</label><select id="isolate-module" value={isolatedModule??""} onChange={e=>{if(e.target.value)onIsolateModule(e.target.value as ModuleId);}}><option value="">Choose module</option>{available.map(m=><option key={m.id} value={m.id}>{m.shortLabel}</option>)}</select>{isolatedModule&&<button className="demo-link" disabled={!canLaunch} onClick={onStudy}>Run 3-pair study <ArrowRight size={14}/></button>}</div>
         </div>}
       </section>
-      <footer className="demo-footer"><span>Built with Convex, Pi and Daytona.</span><div><button className="demo-link" onClick={onConfigure}>Advanced setup</button><button className="demo-link" onClick={onPartners}>Integrations ({ready}/{partners.length||"—"}) <ArrowUpRight size={13}/></button></div></footer>
+      <footer className="demo-footer"><span>Convex · Daytona · Mastra · Firecrawl · Supermemory · Anchor Browser</span><div><button className="demo-link" onClick={onConfigure}>Advanced setup</button><button className="demo-link" onClick={onPartners}>Integrations ({ready}/{partners.length||"—"}) <ArrowUpRight size={13}/></button></div></footer>
     </div>
   </main>;
 
