@@ -8,26 +8,30 @@
 - **Frontend:** Vercel
 - **Convex deployment:** https://colorful-narwhal-887.convex.cloud
 - **Components:** none
-- **Partner stack:** convex, workos, firecrawl, daytona, mastra, supermemory, sentry, instabox, anchorbrowser, composio
+- **Partner stack:** convex, firecrawl, daytona, mastra, supermemory
 - **Convex features:** schema, tables, indexes, queries, protected mutations, internal mutations, scheduled functions, realtime queries
-- **Auth:** signed anonymous visitor sessions for normal workflows; optional admin token or WorkOS AuthKit for protected private integrations (rollout required)
+- **Auth:** Other (signed anonymous visitor sessions for judges; protected operational routes remain separate; optional WorkOS unconfigured)
 - **AI models:** claude-sonnet-5-6, claude-opus-5-6, claude-haiku-5-5, gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, gemini-helium, gemini-4-neon, gemini-3.8-flash (via @earendil-works/pi-ai; Anthropic claude-haiku-5-5 verified live post-upgrade; OpenAI and Gemini server keys unconfigured, BYOK validated without live paid calls)
-- **Started:** 2026-12-24T06:34:06Z
-- **Last updated:** 2026-12-24T11:32:50Z
+- **Started:** 2026-12-24T06:57:41Z
+- **Last updated:** 2026-12-24T17:30:59Z
 
 ## Partner evidence
 
-- **Convex:** authoritative schema, 13 indexes, reactive `useQuery` streams, protected worker mutations (`HARNESS_LAB_WORKER_TOKEN`), private read tokens, scheduled lease expiry, and persisted debrief table; verified live in production on `colorful-narwhal-887.convex.cloud` (`convex/schema.ts`, `convex/experiments.ts`, `convex/debrief.ts`, `convex/workerAuth.ts`, `src/components/HarnessLabApp.tsx`)
-- **WorkOS:** optional AuthKit operator login/callback flow with explicit user ID allowlist; unconfigured in production and not live-verified (`src/lib/partners/workos.ts`, `src/app/api/auth/workos/login/route.ts`, `src/app/api/auth/workos/callback/route.ts`)
-- **Firecrawl:** `firecrawl_docs` module scraping JS-rendered specs and searching docs via `@mendable/firecrawl-js`; configured in production and historically observed in the pre-upgrade `firecrawl-buildbreak-spec` live race, not re-run post-upgrade (`src/lib/partners/firecrawl.ts`, `src/lib/agent/pi-runner.ts`)
-- **Daytona:** active cloud sandbox adapter via `@daytonaio/sdk`; verified live in production on `2adb766` for isolated coding workspaces, serverless-safe file export (`downloadFile`), and credential-free Daytona grading VMs running Playwright Chromium (`src/lib/partners/daytona.ts`, `src/lib/worker/experiment-worker.ts`, `src/lib/grader/runner.ts`)
-- **Mastra:** paired lane workflow dispatching control and challenger concurrently and synthesizing post-run comparison outside the Pi loop via `@mastra/core`; verified live in production during post-upgrade run `j570rvkay1sry9km3j2c8andgh8mqant` (`src/lib/partners/mastra.ts`, `src/lib/worker/experiment-worker.ts`)
-- **Supermemory:** `supermemory` module providing namespace-isolated (`exp:<id>:<role>`) persistent project memory, same-role prior-run transfer, and ADR fixture fallback via `supermemory`; configured in production with unit/contract tests, not live-verified post-upgrade (`src/lib/partners/supermemory.ts`, `src/lib/partners/prior-memory.ts`, `src/lib/worker/experiment-worker.ts`, `src/lib/agent/pi-runner.ts`)
-- **Sentry:** redacted error capture and partner tracing via `@sentry/nextjs`; inactive in production (`SENTRY_DSN` unset) (`src/lib/partners/sentry.ts`, `src/instrumentation.ts`)
-- **Instabox:** optional alternative VM sandbox adapter calling `api.instabox.sh/v1/machines`; off by default and unconfigured in production (`INSTABOX_API_KEY` unset) (`src/lib/partners/instabox.ts`, `src/lib/worker/experiment-worker.ts`)
-- **Anchor Browser:** `anchor_browser` module inspecting live run preview URLs (`/api/preview/[runId]`) via Anchor Browser REST session and code-execution APIs; configured in production with mocked contract coverage, updated deterministic inspection not live-verified post-upgrade (`src/lib/partners/anchorbrowser.ts`, `src/app/api/preview/[runId]/route.ts`, `src/lib/agent/pi-runner.ts`)
+The stack above identifies the five publicly observed integrations. The evidence endpoint distinguishes an installed or configured adapter from a successful operation.
 
-- **Composio:** source includes optional documented read-only GitHub issue proxy scoped to an admin-approved connected account and allowlisted repositories. Local contract checks only; live credentials and real import not verified.
+- **Convex:** persisted tasks, harness versions, paired runs, reactive event streams, scheduled leases, independently recorded grades, and durable Evolution orchestration. Public production queries and the published study returned successfully (`convex/schema.ts`, `convex/experiments.ts`, `convex/evolution.ts`, `src/components/HarnessLabApp.tsx`).
+- **Firecrawl:** real scrape/search from the Firecrawl-only controlled external-spec runs; see the linked benchmark table below (`src/lib/partners/firecrawl.ts`, `src/lib/agent/pi-runner.ts`).
+- **Daytona:** real isolated coding sandboxes and separate grading sandboxes; publicly observed provisioned-run events and completed independent grades (`src/lib/partners/daytona.ts`, `src/lib/worker/experiment-worker.ts`, `src/lib/grader/runner.ts`).
+- **Mastra:** real paired-run orchestration outside the Pi core; public workflow-completed adapter events, including controlled runs (`src/lib/partners/mastra.ts`, `src/lib/worker/experiment-worker.ts`).
+- **Supermemory:** isolated project memory; verified live indexing/recall of three labeled synthetic ADRs, an actual one-hit search and note write in a [single-module warm comparison](https://harness-lab-plum.vercel.app/?experiment=j57dwrwbsy7vaw17p4sct0hbn18mpxnk). Synthetic prior-session fixture, not a live previous-agent-session transfer (`src/lib/partners/supermemory.ts`, `src/lib/partners/prior-memory.ts`, `src/lib/worker/experiment-worker.ts`, `src/lib/agent/pi-runner.ts`).
+
+Additional source-wired adapters (not counted as publicly working integrations):
+
+- **Anchor Browser:** a controlled visual-debugging run attempted real DOM inspection and returned HTTP 401; the key-presence flag is not verification. No further attempts with rejected credentials (`src/lib/partners/anchorbrowser.ts`, `src/app/api/preview/[runId]/route.ts`).
+- **WorkOS:** optional AuthKit operator login with allowlist; unconfigured in production (`src/lib/partners/workos.ts`, `src/app/api/auth/workos/login/route.ts`).
+- **Sentry:** optional redacted error capture, unconfigured in production (`src/lib/partners/sentry.ts`, `src/instrumentation.ts`).
+- **Instabox:** optional alternate VM adapter, unconfigured in production (`src/lib/partners/instabox.ts`).
+- **Composio:** optional admin-authorized GitHub issue proxy, local contracts only and unconfigured in production (`src/lib/partners/composio.ts`).
 
 ## Log
 
@@ -65,3 +69,18 @@ Local verification: 93 tests passed (20 files), application and Convex TypeScrip
 
 ### 2026-12-24 - 936d866 (production judge-access rollout)
 GitHub's Vercel integration deployed PR #2 together with Convex functions. Verified the public homepage, guest session issuance (`required:false`, `guestReady:true`), guest launch without a manual token, and the Evolution configuration and callback. In a private seeded billing regression smoke, both Daytona/Anthropic lanes passed 8/8 independent checks: control 12.401s / $0.002156 estimated model spend; challenger 11.359s / $0.002063. Private results were inaccessible without their capability. The guest Evolution study completed one training and one held-out pair: training both 8/8 and the verification module was rejected (no material improvement); identical control configurations on the holdout each passed 8/8, so no improvement is claimed. The study remains unpublished. Browser inspection confirmed the refreshed homepage and Evolution design, with no mandatory access token. AI debrief generation initially returned deterministic fallback; added forced structured response handling and strict evidence validation, pending live retest.
+
+
+### 2026-12-24 - 5eb609d through c5aa13e (judge experience)
+Rebuilt the UI as a single comparison workspace with the same live modules, compact model selection and API-key fields, optional advanced setup, clear measured-result lanes, recorded run links, and consistent Evolution layout. All frontend and runtime checks remained intact: 95/95 Vitest tests, TypeScript check, successful deployed Vercel build, actual 1280×800 and 390×844 homepage and results rendering with no horizontal overflow. No new guest quota or mandatory login.
+
+### 2026-12-24 - Final production proof
+Ran controlled seeded studies in production on `c5aa13e` with Claude Haiku 5.5, temperature 0, thinking off, max output 4096, 16 turns and 36 tools per lane. Each pair froze model, task/evaluator version and lane budgets, with independent isolated Daytona sandboxes. Results include both successful and unsuccessful module changes; single runs are exploratory, not estimates of population-level effects. All comparison links and the Evolution summary are public; the private internal study runs and raw prompts are excluded. Cost values are model estimates, excluding sandbox and partner charges.
+
+- Three Firecrawl-only cold pairs: 2/6 → 6/6 in all three; 6/18 vs 18/18 total independent checks, 38 successful Firecrawl operations, median 17.117s → 42.979s and $0.002725 → $0.012896 estimated model cost. Correctness improved, costs and time increased.
+- One Supermemory-only warm pair with a labeled synthetic ADR archive: 3/6 → 6/6, 17.303s → 15.346s, $0.002615 → $0.002788. Verified three ADRs indexed/recalled, search hit and note save. No claim of true previous-session transfer.
+- One Anchor-only cold Kanban pair: both 6/6, but real browser POST HTTP 401. Credential presence is not success; failed evidence retained.
+- Published Evolution: two training trials (code search rejected; verification accepted at equal 10/10 and 23.5% lower estimated model cost); held-out 8/8 both but variant cost 17.6% higher. Marked regressed; no generalization claim.
+- Five public A/B pairs plus three study pairs (16 lane runs), total observed estimated model spend $0.079683 excluding partners and sandbox charges. 95/95 tests and typecheck passed.
+
+See [judge evidence and demo links](docs/JUDGE_EVIDENCE.md) for each public comparison, published study, frozen snapshots, evaluator versions and reproduction instructions.

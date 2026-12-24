@@ -29,6 +29,7 @@ export interface ArenaExperiment {
   sandboxBackend: string;
   baselineRun: LiveRunDoc | null;
   challengerRun: LiveRunDoc | null;
+  changedVariables?: ConfigDiffItem[];
 }
 
 const CHALLENGE_COPY: Record<string, { label: string; title: string; description: string }> = {
@@ -98,12 +99,20 @@ export function ExperimentArena({
 }) {
   const activeTask = tasks.find((task) => task.slug === selectedTaskSlug);
   const completedLive = recent.filter((experiment) => experiment.runMode === "live" && experiment.status === "completed" && experiment.baselineRun?.status === "completed" && experiment.challengerRun?.status === "completed" && hasCompleteGrade(experiment.baselineRun.evaluation) && hasCompleteGrade(experiment.challengerRun.evaluation));
-  // Illustrative, explicitly selected evidence; the latest matching record is a fallback.
-  // Never use a scripted replay as the representative result.
-  const latest = completedLive.find((experiment) => experiment.taskSlug === "firecrawl-buildbreak-spec" &&
-    experiment.baselineRun?.evaluation && experiment.challengerRun?.evaluation &&
-    experiment.challengerRun.evaluation.score > experiment.baselineRun.evaluation.score)
-    ?? completedLive.find((experiment) => experiment.taskSlug === selectedTaskSlug) ?? completedLive[0];
+  // Feature an illustrative, explicitly labeled measured run. Prefer a
+  // single module change with matching evaluators over a multi-variable result.
+  // Other completed results, including regressions, remain available in History.
+  const improved = (experiment: ArenaExperiment) => {
+    const a = experiment.baselineRun?.evaluation, b = experiment.challengerRun?.evaluation;
+    return hasCompleteGrade(a) && hasCompleteGrade(b) && a.totalChecks === b.totalChecks
+      && a.evaluatorVersion === b.evaluatorVersion && b.passedChecks > a.passedChecks;
+  };
+  const singleModule = (experiment: ArenaExperiment) => experiment.changedVariables?.length === 1
+    && experiment.changedVariables[0].category === "module";
+  const latest = completedLive.find(experiment => experiment.taskSlug === "react-kanban-memory-followup" && singleModule(experiment) && improved(experiment))
+    ?? completedLive.find(experiment => singleModule(experiment) && improved(experiment))
+    ?? completedLive.find(experiment => experiment.taskSlug === "firecrawl-buildbreak-spec" && improved(experiment))
+    ?? completedLive.find(experiment => experiment.taskSlug === selectedTaskSlug) ?? completedLive[0];
   const [allModules, setAllModules] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const ready = partners.filter((partner) => partner.configured).length;
@@ -118,7 +127,7 @@ export function ExperimentArena({
     <div className="demo-wrap">
       <header className="demo-head">
         <div><h1>Build a better<br className="demo-title-break"/> coding agent<span className="demo-title-period">.</span></h1><p>Same task, two harnesses. Change the tools, watch them run, measure what actually improves.</p></div>
-        {latest && <button className="demo-replay" onClick={() => onOpenExperiment(latest._id)}><span className="demo-replay-top"><span>Recorded experiment</span><ArrowUpRight size={16}/></span><span className="demo-replay-metrics"><strong>{score(latest.baselineRun)}</strong><ArrowRight size={20}/><strong>{score(latest.challengerRun)}</strong><span>checks<br/>passed</span></span><span className="demo-replay-bottom"><Play size={13} fill="currentColor"/> Watch the real run</span></button>}
+        {latest && <button className="demo-replay" onClick={() => onOpenExperiment(latest._id)}><span className="demo-replay-top"><span>{singleModule(latest) ? `Recorded: ${latest.changedVariables![0].field}` : "Recorded experiment"}</span><ArrowUpRight size={16}/></span><span className="demo-replay-metrics"><strong>{score(latest.baselineRun)}</strong><ArrowRight size={20}/><strong>{score(latest.challengerRun)}</strong><span>checks<br/>passed</span></span><span className="demo-replay-bottom"><Play size={13} fill="currentColor"/> Watch the real run</span></button>}
       </header>
       <section className="demo-workbench" aria-label="Build a comparison">
         <div className="demo-task">

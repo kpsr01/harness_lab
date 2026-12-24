@@ -6,6 +6,17 @@ Freeze the model and repo snapshot. Add a single tool, memory layer, or runtime 
 
 [Live app](https://harness-lab-plum.vercel.app/) · [Experiment design and earlier run evidence](docs/EXPERIMENT_DESIGN.md) · [Deployment checklist](docs/DEPLOYMENT_CHECKLIST.md)
 
+## Start here: real, inspectable results
+
+![Recorded single-module Supermemory comparison showing 3/6 versus 6/6 independent checks](public/demo/single-module-proof.png)
+
+[Watch the 80-second recorded product demo](https://harness-lab-plum.vercel.app/demo/harness-lab.mp4) · [Download the gallery screenshot](public/demo/gallery.png)
+
+- [Supermemory single-module comparison](https://harness-lab-plum.vercel.app/?experiment=j57dwrwbsy7vaw17p4sct0hbn18mpxnk): 3/6 → 6/6 checks, same Haiku model and frozen task. A seeded synthetic ADR archive was indexed and recalled via Supermemory; this is not real prior-session transfer.
+- **Three Firecrawl-only pairs:** [1](https://harness-lab-plum.vercel.app/?experiment=j572m50jf4c7hh4x5b577h7rfs8mqnk5), [2](https://harness-lab-plum.vercel.app/?experiment=j574n0bwrq39w5a7y00g7zm4nx8mpv2m), [3](https://harness-lab-plum.vercel.app/?experiment=j575af8rb9cd6ks044vjp6w7058mpfxa). 6/18 → 18/18 checks at higher time and cost; no statistical significance claimed.
+- [Published Evolution study](https://harness-lab-plum.vercel.app/?evolution=k1709zpkq1qbw7mt5wbm0qbpk18mqs61): two training trials accepted/rejected modules based on real independent measurements and a separate holdout caught an efficiency regression. All outcomes are included.
+- [Complete benchmark evidence](docs/JUDGE_EVIDENCE.md): measured pairs, costs, evaluator details, partner verification, and limitations.
+
 ## What to explore
 
 - **Evolution Lab:** trigger a durable, budgeted, evidence-guided search through approved harness modules. Each generation is an actual paired run; observe branching lineage, accepted/rejected changes, cost/time Pareto front and a separate frozen queue holdout. Close the browser without losing the study. Optionally publish a sanitized completed summary.
@@ -37,7 +48,7 @@ Freeze the model and repo snapshot. Add a single tool, memory layer, or runtime 
 | WorkOS | Optional AuthKit admin login, limited to explicitly allowlisted identities |
 | Composio | Optional configured admin-only GitHub issue intake via documented read-only proxy and explicit allowlist |
 
-Partner configuration and successful runtime evidence are distinct. The current production deployment was originally verified with Convex, Daytona and Firecrawl; other new/updated adapters require their own live smoke test. Never count a credential flag or dependency alone as a successful integration.
+Partner configuration and successful runtime evidence are distinct. Convex, Daytona, Firecrawl, Mastra and Supermemory have successful public runtime evidence. Anchor Browser is configured but its live inspection returned HTTP 401; other optional adapters are not live-verified. Never count credential presence or a dependency alone as a successful integration.
 
 All harnesses use the same Pi core runner with a minimal four-tool baseline: `read`, `write`, `edit`, `bash`. Optional modules cover planning, persistence, parallel tools, code search, batch edits, diff review, read-before-edit, verification, compaction, browser access, docs retrieval and project memory.
 
@@ -70,8 +81,8 @@ Run `HARNESS_LAB_REQUIRE_BROWSER=1 npm test` on a machine with a working Playwri
 ## Suggested judge demo
 
 1. Open the arena with the minimal control and a challenger. Select one module and view the config difference.
-2. Show the real original Firecrawl race (0/6 vs 6/6). Expand the visual debrief and click a source trace event. Explain that four modules differed in that historical run, so it motivates rather than proves the proposed ablation.
-3. Launch a fresh single-module race or three-pair study from the guest session, or open Evolution Lab to see a real study evolve through an approved module set and a reserved held-out task. Watch both event streams and the verification.
+2. Open the featured Supermemory single-module run (3/6 vs 6/6), inspect the independent checks and trace events, and explain the labeled synthetic archive. Compare the three separate Firecrawl-only pairs from the evidence table; the older multi-variable run is historical evidence only.
+3. Open the public Evolution study, inspect its accepted/rejected module lineage and held-out regression, then launch a fresh seeded pair if desired. Watch both event streams and the verification.
 4. Promote a candidate to the next control and export its real harness.
 
 See [experiment research and methodology](docs/EXPERIMENT_DESIGN.md) for references, limitations and actual original deployment measurements. Refresh `hackathon.md` only with demonstrated results.
