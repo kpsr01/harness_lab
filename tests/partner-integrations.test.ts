@@ -127,7 +127,7 @@ describe("Anchor Browser documented direct CDP session flow", () => {
     await expect(inspectUrlWithAnchorBrowser({url:"https://example.org/other",task:"code",code:"return 1"})).rejects.toThrow("requires this run");
     expect(mockFetch).not.toHaveBeenCalled();
     codeAllowed.value=false;
-    await expect(inspectUrlWithAnchorBrowser({url:"https://example.org/api/preview/42",task:"code",code:"return 1"})).rejects.toThrow("page inspection failed");
+    await expect(inspectUrlWithAnchorBrowser({url:"https://example.org/api/preview/42",task:"code",code:"return 1"})).rejects.toThrow("required isolation policy");
     expect(commands.some(c=>c.method==="Network.setBlockedURLs")).toBe(false);
     expect(mockFetch.mock.calls[1][1].method).toBe("DELETE");
   });

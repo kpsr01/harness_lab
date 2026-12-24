@@ -80,6 +80,15 @@ describe("Executable module parameters", () => {
     expect(contexts[1]).not.toContain("fixture.txt:11: needle 11");
     expect(events.some(title => title.includes("persistence nudge"))).toBe(false);
   });
+  it("publishes file changes before an Anchor-enabled agent can inspect its live preview", async()=>{
+    const harness=createDefaultChallengerHarness(["anchor_browser"]);
+    const sandbox:SandboxSession={id:"fixture",backend:"local-isolated",workspaceRoot:"/fixture",readFile:vi.fn(),listFiles:vi.fn(),writeFile:vi.fn(),editFile:vi.fn(),exec:vi.fn(),getDiffSummary:vi.fn(),exportWorkspaceTo:vi.fn(),destroy:vi.fn()};
+    const model=fauxProvider(),models=createModels();models.setProvider(model.provider);
+    model.setResponses([fauxAssistantMessage([fauxToolCall("write",{path:"audit.js",content:"window.auditCheckout=()=>1"})]),fauxAssistantMessage("Done.")]);
+    let published=false, turn=0;
+    const run=await runPiAgent({experimentId:"preview-sync",role:"challenger",harness,taskInstructions:"Write audit.js",livePreviewUrl:"https://example.org/api/preview/42",sandbox,onEvent:()=>{},onFileChanged:async()=>{await new Promise(r=>setTimeout(r,50));published=true;},testOverride:{model:model.getModel(),streamFn:(...args)=>{if(++turn===2)expect(published).toBe(true);return models.streamSimple(...args);}}});
+    expect(run.stoppedReason).toBe("completed");expect(published).toBe(true);expect(turn).toBe(2);
+  });
   it("actually prunes the selected number of earlier groups and truncates older retained results", async () => {
     const harness = createDefaultChallengerHarness(["context_compaction"]);
     harness.moduleOptions.context_compaction = { keepRecentTurns: 2, maxToolResultChars: 400 };

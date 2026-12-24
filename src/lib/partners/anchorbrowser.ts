@@ -152,7 +152,7 @@ export async function inspectUrlWithAnchorBrowser(params: {
           returnByValue:true, awaitPromise:true, timeout:8000,
         }, targetSession, 10_000);
         if (executed.exceptionDetails || typeof executed.result?.value !== "string") {
-          throw new Error("DOM code did not return a JSON result");
+          throw new Error("DOM code failed to return a JSON result");
         }
         return executed.result.value;
       };
@@ -214,7 +214,8 @@ export async function inspectUrlWithAnchorBrowser(params: {
   } catch (error) {
     // CDP error messages may include the credential-bearing CDP and preview URLs.
     const status = error instanceof Error && /(?:HTTP|status(?: code)?|Unexpected server response:)\s*(401|402|403|429)\b/i.exec(error.message);
-    throw new Error(`Anchor Browser ${stage} failed${status ? " (HTTP " + status[1] + ")" : ""}.`);
+    const known = error instanceof Error && ["DOM code failed to return a JSON result","Sweep returned too much data; return concise results.","Preview does not have the required isolation policy"].includes(error.message);
+    throw new Error(known ? "Anchor Browser: " + (error as Error).message : `Anchor Browser ${stage} failed${status ? " (HTTP " + status[1] + ")" : ""}.`);
   } finally {
     // End the actual remote resource even if connection or navigation failed.
     await request(`/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" }, 10_000)

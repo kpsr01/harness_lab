@@ -13,12 +13,10 @@ describe("judge-facing sponsor labs",()=>{
     expect(computeHarnessDiff(preset.baseline,preset.challenger)).toHaveLength(1);
     expect(validateModuleOptions(preset.challenger.enabledModules,preset.challenger.moduleOptions)).toEqual(preset.challenger.moduleOptions);
   });
-  it("compares both Anchor modes without removing the browser",()=>{
+  it("isolates Anchor Browser as the only change",()=>{
     const {baseline,challenger}=createSponsorLab("browser");
-    expect(baseline.enabledModules).toEqual(["anchor_browser"]);
-    expect(challenger.enabledModules).toEqual(baseline.enabledModules);
-    expect(baseline.moduleOptions.anchor_browser.inspectionMode).toBe(0);
-    expect(baseline.moduleOptions.anchor_browser.viewportWidth).toBe(360);
+    expect(baseline.enabledModules).toEqual([]);
+    expect(challenger.enabledModules).toEqual(["anchor_browser"]);
     expect(challenger.moduleOptions.anchor_browser.viewportWidth).toBe(360);
     expect(challenger.moduleOptions.anchor_browser.inspectionMode).toBe(1);
   });

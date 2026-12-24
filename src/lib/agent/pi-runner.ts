@@ -123,7 +123,7 @@ function buildEffectiveSystemPrompt(
   }
   if (enabled.has("anchor_browser") && moduleOptionNumber(harness,"anchor_browser","inspectionMode") === 1) {
     parts.push(livePreviewUrl
-      ? "Module active (Anchor DOM Code Mode): Use browser_code to run a JavaScript function body in this run's live preview. Use document.querySelectorAll, getComputedStyle, loops, filtering, and safe interaction with this disposable local preview (e.g. click a filter and measure the resulting DOM); return a concise JSON-serializable value. The preview refreshes after edits. Optionally set widths=[360,768,1280] to run the same program sequentially at three actual Chromium viewport widths in ONE session; reset UI state in your program between trials. Do not access external URLs or APIs."
+      ? "Module active (Anchor DOM Code Mode): Use browser_code to run a JavaScript function body in this run's live preview. Use document.querySelectorAll, getComputedStyle, loops, filtering, and safe interaction with this disposable local preview (e.g. click a filter and measure the resulting DOM); return a concise JSON-serializable value. The preview refreshes after edits. Optionally set widths=[360,768,1280] to run the same program sequentially at three actual Chromium viewport widths in ONE session; reset UI state in your program between trials. If a browser response returns HTTP 429, avoid repeated retries. Do not access external URLs or APIs."
       : "Anchor DOM Code Mode requires a live preview; it cannot run for this task.");
   } else if (enabled.has("anchor_browser")) {
     parts.push(
@@ -1037,10 +1037,17 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     safeEmit({ kind: "lifecycle", title, detail, payloadJson: JSON.stringify(data) });
   };
 
+  // Browser tools consume the persisted live workspace snapshot, not the VM's
+  // filesystem directly. Serialize pending snapshot publishing and wait before
+  // a browser call, otherwise a just-edited UI can be inspected at stale source.
+  let previewSync = Promise.resolve();
   const safeFileChanged = (relPath: string) => {
-    if (options.onFileChanged) {
-      void Promise.resolve(options.onFileChanged(relPath)).catch(() => {});
+    if (!options.onFileChanged) return;
+    if (enabledModules.has("anchor_browser")) {
+      previewSync = previewSync.then(()=>options.onFileChanged!(relPath)).catch(()=>{});
+      return previewSync;
     }
+    void Promise.resolve(options.onFileChanged(relPath)).catch(() => {});
   };
 
   const snapshotMetrics = (): RunMetrics => ({
@@ -1171,6 +1178,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
         };
       }
 
+      if (toolCall.name === "browser_inspect" || toolCall.name === "browser_code") await previewSync;
       const paidTool = ["browser_inspect", "browser_code", "docs_fetch", "docs_search", "memory_save", "memory_search"].includes(toolCall.name);
       if (paidTool && remotePartnerCalls >= 15) {
         return { block: true, reason: "This lane's remote partner call limit (15) has been reached; continue without paid partner tools." };
