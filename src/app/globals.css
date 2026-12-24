@@ -1612,3 +1612,28 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .demo-lane-heading { flex-wrap:wrap; }.demo-model { max-width:100%; }
 }
 @media(prefers-reduced-motion:reduce) { .result-track i, .demo-replay, .demo-module, .demo-run-button { transition:none; } }
+/* Keep the primary action above the fold on common laptop viewports. */
+@media (min-width:761px) and (max-height:850px) {
+  .demo-arena { padding-top:28px; }
+  .demo-wrap { gap:18px; }
+  .demo-head h1 { font-size:clamp(42px,5vw,64px); margin-bottom:10px; }
+  .demo-replay { gap:9px; padding:13px 17px; }
+  .demo-task { padding-top:15px; padding-bottom:13px; }
+  .demo-lanes { padding-top:15px; }
+  .demo-lane { gap:11px; padding-bottom:14px; }
+  .demo-core { padding-block:10px; }
+  .demo-run { padding-block:12px; }
+}
+@media (max-width:760px) {
+  /* Show the interactive experiment before the optional recorded proof. */
+  .demo-head { display:contents; }
+  .demo-wrap > .demo-workbench { order:1; }
+  .demo-replay { order:2; }
+  .demo-footer { order:3; }
+  .demo-baseline .demo-vanilla { border:0;padding:0;min-height:22px; }
+  .demo-lane { gap:9px; }
+  .demo-core { padding:10px; }
+}
+.model-select { width:100%; min-height:44px; color:var(--text-primary); background:var(--bg-canvas); border:1px solid var(--border-strong); border-radius:var(--radius-sm); padding:10px 12px; font:600 14px var(--font-sans),sans-serif; }
+.model-note { color:var(--text-secondary); font-size:12px; line-height:1.45; }
+.model-note .mono { display:block;margin-top:4px;color:var(--text-muted);overflow-wrap:anywhere;font-size:10.5px; }

@@ -70,3 +70,12 @@
 .evo-legend .control { background:var(--lab-a); }.evo-legend .variant { background:var(--lab-b); }.evo-legend .frontier {border-color:var(--text-muted); }
 .evo-kicker { text-transform:none; letter-spacing:0; }
 @media(max-width:760px) { .demo-evo-head h1 { font-size:42px; }.demo-evo-head p{font-size:14px;}.evo-card{padding:15px;}.evo-budget-form{grid-template-columns:1fr 1fr;} }
+@media(min-width:761px) and (max-height:850px) {
+  .evo-shell { padding-top:26px; }
+  .demo-evo-head { margin-bottom:16px; }
+  .demo-evo-head h1 { font-size:clamp(40px,5vw,60px); margin-bottom:8px; }
+  .evo-card { padding:15px; }
+  .evo-section-head { margin-bottom:10px;padding-bottom:10px; }
+  .evo-module { padding:8px; }
+  .evo-form { gap:9px; }
+}

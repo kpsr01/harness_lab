@@ -147,27 +147,11 @@ function HarnessModelColumn({
       </div>
 
       <div className="field-group">
-        <span className="field-label">Latest 3 Models ({harness.model.provider})</span>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {PROVIDER_MODELS[harness.model.provider].map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`choice-card ${harness.model.modelId === m.id ? "selected" : ""}`}
-              style={{ padding: "12px 14px", gap: 4 }}
-              onClick={() => onUpdateModel({ modelId: m.id })}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
-                <span className="choice-title" style={{ fontSize: 13.5 }}>{m.label}</span>
-                <span className="badge">{m.tier}</span>
-              </div>
-              <span className="choice-body" style={{ fontSize: 12 }}>{m.note}</span>
-              <span className="mono" style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
-                {m.id}
-              </span>
-            </button>
-          ))}
-        </div>
+        <label className="field-label" htmlFor={`${title.replace(/[^a-z0-9]/gi,"")}-model-select`}>Model</label>
+        <select id={`${title.replace(/[^a-z0-9]/gi,"")}-model-select`} className="model-select" value={harness.model.modelId} onChange={e=>onUpdateModel({modelId:e.target.value})}>
+          {PROVIDER_MODELS[harness.model.provider].map(m=><option key={m.id} value={m.id}>{m.label} ({m.tier})</option>)}
+        </select>
+        {PROVIDER_MODELS[harness.model.provider].find(m=>m.id===harness.model.modelId) && <div className="model-note">{PROVIDER_MODELS[harness.model.provider].find(m=>m.id===harness.model.modelId)?.note}<span className="mono">{harness.model.modelId}</span></div>}
       </div>
 
       <div className="field-group">
@@ -946,9 +930,9 @@ export function HarnessLabApp() {
           >
             <div>
               <div className="wizard-eyebrow">Step 2 of 4 · Per-Harness Model &amp; Reasoning</div>
-              <h1 className="wizard-title">Choose model &amp; reasoning per harness</h1>
+              <h1 className="wizard-title">Choose your models</h1>
               <p className="wizard-desc">
-                Keep both identical to isolate tool impact, or pit a smaller model with better tools against a flagship model baseline.
+                Match models to isolate tool impact, or compare different models head to head.
               </p>
             </div>
             <button
@@ -956,7 +940,7 @@ export function HarnessLabApp() {
               className="btn"
               onClick={syncChallengerModelFromBaseline}
             >
-              <Copy size={13} /> Sync H2 Model to Match H1
+              <Copy size={13} /> Match both models
             </button>
           </div>
 
