@@ -1,6 +1,6 @@
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { runPiAgent } from "@/lib/agent/pi-runner";
+import { compactMessagesSafely, runPiAgent } from "@/lib/agent/pi-runner";
 import { getTaskBySlug } from "@/lib/challenges/catalog";
 import { exportHarnessAsRunnableCode } from "@/lib/export/harness-exporter";
 import { runIndependentGrader } from "@/lib/grader/runner";
@@ -238,5 +238,63 @@ export async function dispatchWebhookEvent(event, processedIds, handler) {
     expect(exported.typescriptCode).toContain("@earendil-works/pi-agent-core");
     expect(exported.typescriptCode).toContain('toolExecution: "parallel"');
     expect(exported.configJson).toContain("supermemory");
+  });
+
+  it("compacts long transcripts without ever orphaning toolResult messages", () => {
+    const msgs: any[] = [
+      { role: "system", content: "sys", timestamp: 1 },
+      { role: "user", content: "task prompt", timestamp: 2 },
+    ];
+    for (let i = 0; i < 10; i++) {
+      msgs.push({
+        role: "assistant",
+        content: [
+          { type: "toolCall", id: `call_${i}_a`, name: "read", arguments: {} },
+          { type: "toolCall", id: `call_${i}_b`, name: "read", arguments: {} },
+        ],
+        timestamp: 10 + i * 3,
+      });
+      msgs.push({
+        role: "toolResult",
+        toolCallId: `call_${i}_a`,
+        toolName: "read",
+        content: [{ type: "text", text: "x".repeat(5000) }],
+        isError: false,
+        timestamp: 11 + i * 3,
+      });
+      msgs.push({
+        role: "toolResult",
+        toolCallId: `call_${i}_b`,
+        toolName: "read",
+        content: [{ type: "text", text: "ok" }],
+        isError: false,
+        timestamp: 12 + i * 3,
+      });
+    }
+
+    const compacted = compactMessagesSafely(msgs, 3, 100);
+    // Prefix preserved: system + initial user
+    expect(compacted[0].role).toBe("system");
+    expect(compacted[1].role).toBe("user");
+    // Next message must be an assistant turn (never an orphaned toolResult)
+    expect(compacted[2].role).toBe("assistant");
+    // Every toolResult must follow an assistant turn containing its toolCallId
+    let activeToolIds = new Set<string>();
+    for (const m of compacted) {
+      if (m.role === "assistant") {
+        activeToolIds = new Set(
+          (m.content as any[])
+            .filter((b) => b.type === "toolCall")
+            .map((b) => b.id),
+        );
+      } else if (m.role === "toolResult") {
+        expect(activeToolIds.has((m as any).toolCallId)).toBe(true);
+      }
+    }
+    // Older kept toolResult was truncated, newest kept turn untouched
+    const olderToolText = (compacted[3] as any).content[0].text as string;
+    const newestToolText = (compacted[compacted.length - 2] as any).content[0].text as string;
+    expect(olderToolText).toContain("[compacted by context_compaction]");
+    expect(newestToolText.length).toBe(5000);
   });
 });

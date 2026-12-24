@@ -243,7 +243,8 @@ function buildCoreTools(
   const bashTool: AgentTool<typeof bashParams> = {
     name: "bash",
     label: "Run Shell Command",
-    description: "Run a bash command inside the isolated workspace.",
+    description:
+      "Run a bash command inside the isolated workspace (working directory is already the workspace root; use relative paths).",
     parameters: bashParams,
     async execute(_id, params) {
       const res = await sandbox.exec(params.command, 25_000);
@@ -595,6 +596,79 @@ function buildOptionalModuleTools(options: {
 }
 
 /**
+ * Safely compacts a Pi AgentMessage transcript without ever splitting an
+ * assistant `toolCall` message from its immediately following `toolResult` messages.
+ * Preserves all leading system messages and the initial user prompt.
+ */
+export function compactMessagesSafely(
+  messages: AgentMessage[],
+  keepRecentTurns = 6,
+  maxToolResultChars = 3200,
+): AgentMessage[] {
+  // 1. Preserve leading system messages + initial user task prompt
+  let idx = 0;
+  const prefix: AgentMessage[] = [];
+  while (idx < messages.length && messages[idx].role === "system") {
+    prefix.push(messages[idx]);
+    idx += 1;
+  }
+  if (idx < messages.length && messages[idx].role === "user") {
+    prefix.push(messages[idx]);
+    idx += 1;
+  }
+
+  // 2. Group remaining messages into atomic turn groups so toolCall + toolResult pairs stay intact
+  const groups: AgentMessage[][] = [];
+  while (idx < messages.length) {
+    const current = messages[idx];
+    if (current.role === "assistant") {
+      const group: AgentMessage[] = [current];
+      idx += 1;
+      while (idx < messages.length && messages[idx].role === "toolResult") {
+        group.push(messages[idx]);
+        idx += 1;
+      }
+      groups.push(group);
+    } else if (current.role === "toolResult") {
+      // Drop any orphaned toolResult not preceded by an assistant message
+      idx += 1;
+    } else {
+      groups.push([current]);
+      idx += 1;
+    }
+  }
+
+  const keptGroups =
+    groups.length > keepRecentTurns
+      ? groups.slice(groups.length - keepRecentTurns)
+      : groups;
+
+  // 3. Truncate bulky tool outputs in older kept groups
+  const compactedTail = keptGroups.flatMap((group, groupIndex) => {
+    const isMostRecent = groupIndex === keptGroups.length - 1;
+    if (isMostRecent) return group;
+    return group.map((msg) => {
+      if (msg.role === "toolResult" && Array.isArray(msg.content)) {
+        return {
+          ...msg,
+          content: msg.content.map((block) =>
+            block.type === "text" && block.text.length > maxToolResultChars
+              ? {
+                  ...block,
+                  text: `${block.text.slice(0, maxToolResultChars)}\n...[compacted by context_compaction]`,
+                }
+              : block,
+          ),
+        };
+      }
+      return msg;
+    });
+  });
+
+  return [...prefix, ...compactedTail];
+}
+
+/**
  * Unified modular Pi core runner.
  * Both baseline and challenger configurations execute through this exact same
  * `@earendil-works/pi-agent-core` Agent loop with identical sandbox permissions
@@ -666,27 +740,8 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
   const maxToolCalls = options.harness.budgets.maxToolCalls;
 
   const compactContext = enabledModules.has("context_compaction")
-    ? async (messages: AgentMessage[]): Promise<AgentMessage[]> => {
-        if (messages.length <= 12) return messages;
-        const head = messages.slice(0, 2);
-        const tail = messages.slice(-10).map((msg) => {
-          if (msg.role === "toolResult" && Array.isArray(msg.content)) {
-            return {
-              ...msg,
-              content: msg.content.map((block) =>
-                block.type === "text" && block.text.length > 3200
-                  ? {
-                      ...block,
-                      text: `${block.text.slice(0, 3200)}\n...[compacted by context_compaction]`,
-                    }
-                  : block,
-              ),
-            };
-          }
-          return msg;
-        });
-        return [...head, ...tail];
-      }
+    ? async (messages: AgentMessage[]): Promise<AgentMessage[]> =>
+        compactMessagesSafely(messages, 6, 3200)
     : undefined;
 
   const agent = new Agent({

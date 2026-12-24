@@ -39,5 +39,8 @@ Deployed Harness Lab to Vercel (`https://harness-lab-plum.vercel.app`) backed by
 ### 2026-12-24 - 7ce1f98
 Added real-time metric streaming (`toolCalls`, `modelCalls`, total input tokens incl. prompt cache, output tokens, estimated cost, and live ticking elapsed clock) during active runs (`src/lib/agent/pi-runner.ts`, `src/lib/worker/experiment-worker.ts`, `src/components/RunLane.tsx`), plus a live interactive side-by-side UI preview comparison (`src/components/SideBySideUiPreview.tsx`) with an expandable Tool Calls & Live Trace Comparison toggle on top (`src/components/HarnessLabApp.tsx`, `convex/schema.ts`, `convex/experiments.ts`).
 
-### 2026-12-24 - working tree
+### 2026-12-24 - 99957a9
 Redesigned Harness Lab into a refined 5-step studio wizard (1. Task including Custom Tasks with optional starter file & verification command -> 2. Model & Reasoning effort via Pi `thinkingLevel` -> 3. Harness 1 tools -> 4. Harness 2 tools & delta preview -> 5. Pure Comparison Arena only) with Plus Jakarta Sans + JetBrains Mono typography and clean monochrome surfaces (`src/app/layout.tsx`, `src/app/globals.css`, `src/components/HarnessLabApp.tsx`, `src/lib/worker/experiment-worker.ts`).
+
+### 2026-12-24 - working tree
+Fixed `context_compaction` middleware (`compactMessagesSafely` in `src/lib/agent/pi-runner.ts`) to compact by atomic assistant+toolResult turn groups so Anthropic never rejects compacted transcripts with orphaned `tool_use_id` 400 errors; hardened ESM export stripping in `src/components/SideBySideUiPreview.tsx` and added unit test coverage (`tests/harness-lab.test.ts`).

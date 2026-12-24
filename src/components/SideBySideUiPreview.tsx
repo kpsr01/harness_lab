@@ -23,8 +23,11 @@ function buildKanbanPreviewSrcDoc(boardMjs: string, stylesCss: string): string {
   // Strip ESM `export ` keywords so the module runs cleanly inside an isolated inline script
   const runnableBoardJs = boardMjs
     .replace(/export\s+const\s+/g, "const ")
+    .replace(/export\s+let\s+/g, "let ")
+    .replace(/export\s+var\s+/g, "var ")
     .replace(/export\s+function\s+/g, "function ")
-    .replace(/export\s+default\s+/g, "");
+    .replace(/export\s+default\s+/g, "")
+    .replace(/export\s*\{[^}]*\}\s*;?/g, "");
 
   return `<!doctype html>
 <html lang="en">
