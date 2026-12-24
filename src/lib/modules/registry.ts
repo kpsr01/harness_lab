@@ -254,10 +254,9 @@ export function createBaselineHarness(): HarnessConfig {
 }
 
 export function createDefaultChallengerHarness(
-  modules: ModuleId[] = ["plan_mode", "goal_mode", "parallel_tools", "anchor_browser"],
+  modules: ModuleId[] = ["verification_loop"],
 ): HarnessConfig {
   const base = createBaselineHarness();
-  const hasParallel = modules.includes("parallel_tools");
   return {
     ...base,
     name: "Harness 2 (Challenger)",
@@ -266,7 +265,7 @@ export function createDefaultChallengerHarness(
     parentSlug: base.slug,
     description:
       "Forked from Baseline with controlled harness and partner modules enabled.",
-    toolExecutionMode: hasParallel ? "parallel" : "sequential",
+    toolExecutionMode: base.toolExecutionMode,
     enabledModules: [...modules],
     moduleOptions: Object.fromEntries(
       modules.map((id) => [id, { ...MODULE_REGISTRY[id].defaultOptions }]),
@@ -292,6 +291,18 @@ export function computeHarnessDiff(
     });
   }
 
+  for (const [field, b, c] of [
+    ["Temperature", baseline.model.temperature, challenger.model.temperature],
+    ["Token Limit", baseline.model.maxTokens, challenger.model.maxTokens],
+    ["Model Endpoint", baseline.model.baseUrl ?? "(provider default)", challenger.model.baseUrl ?? "(provider default)"],
+  ] as const) {
+    if (b !== c) diffs.push({
+      field, category: "model",
+      baselineValue: field === "Model Endpoint" ? "configured endpoint" : String(b),
+      challengerValue: field === "Model Endpoint" ? "different endpoint" : String(c),
+    });
+  }
+
   const baseThink = baseline.model.thinkingLevel ?? "off";
   const chalThink = challenger.model.thinkingLevel ?? "off";
   if (baseThink !== chalThink) {
@@ -312,12 +323,15 @@ export function computeHarnessDiff(
     });
   }
 
-  if (baseline.toolExecutionMode !== challenger.toolExecutionMode) {
+  const baseExecution = baseline.enabledModules.includes("parallel_tools") ? "parallel" : baseline.toolExecutionMode;
+  const chalExecution = challenger.enabledModules.includes("parallel_tools") ? "parallel" : challenger.toolExecutionMode;
+  const parallelToggleChanged = baseline.enabledModules.includes("parallel_tools") !== challenger.enabledModules.includes("parallel_tools");
+  if (baseExecution !== chalExecution && !parallelToggleChanged) {
     diffs.push({
       field: "Tool Execution",
       category: "execution",
-      baselineValue: baseline.toolExecutionMode,
-      challengerValue: challenger.toolExecutionMode,
+      baselineValue: baseExecution,
+      challengerValue: chalExecution,
     });
   }
 
@@ -334,19 +348,31 @@ export function computeHarnessDiff(
         baselineValue: inBase ? "on" : "off",
         challengerValue: inChal ? "on" : "off",
       });
+    } else if (inBase && inChal) {
+      const normalize = (options: Record<string, string | number | boolean>) =>
+        JSON.stringify(Object.fromEntries(Object.entries(options).sort(([a], [b]) => a.localeCompare(b))));
+      const baseOptions = normalize({ ...mod.defaultOptions, ...baseline.moduleOptions[mod.id] });
+      const chalOptions = normalize({ ...mod.defaultOptions, ...challenger.moduleOptions[mod.id] });
+      if (baseOptions !== chalOptions) {
+        diffs.push({
+          field: `${mod.shortLabel} Options`, category: "module",
+          baselineValue: baseOptions, challengerValue: chalOptions,
+        });
+      }
     }
   }
 
   if (
     baseline.budgets.maxTurns !== challenger.budgets.maxTurns ||
     baseline.budgets.maxToolCalls !== challenger.budgets.maxToolCalls ||
-    baseline.budgets.timeoutMs !== challenger.budgets.timeoutMs
+    baseline.budgets.timeoutMs !== challenger.budgets.timeoutMs ||
+    baseline.budgets.maxCostUsd !== challenger.budgets.maxCostUsd
   ) {
     diffs.push({
       field: "Budgets",
       category: "budget",
-      baselineValue: `${baseline.budgets.maxTurns}t / ${baseline.budgets.maxToolCalls}c / ${Math.round(baseline.budgets.timeoutMs / 1000)}s`,
-      challengerValue: `${challenger.budgets.maxTurns}t / ${challenger.budgets.maxToolCalls}c / ${Math.round(challenger.budgets.timeoutMs / 1000)}s`,
+      baselineValue: `${baseline.budgets.maxTurns}t / ${baseline.budgets.maxToolCalls}c / ${Math.round(baseline.budgets.timeoutMs / 1000)}s / $${baseline.budgets.maxCostUsd}`,
+      challengerValue: `${challenger.budgets.maxTurns}t / ${challenger.budgets.maxToolCalls}c / ${Math.round(challenger.budgets.timeoutMs / 1000)}s / $${challenger.budgets.maxCostUsd}`,
     });
   }
 

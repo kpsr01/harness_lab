@@ -47,7 +47,7 @@ export interface LiveRunDoc {
     checks: Array<{
       id: string;
       name: string;
-      category: string;
+      category: "functional" | "ui" | "regression" | "security";
       passed: boolean;
       durationMs: number;
       detail: string;
@@ -180,7 +180,7 @@ export function RunLane({
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {run?.previewUrl && (
+          {run?.previewUrl && /^(https?:\/\/|\/api\/preview\/)/i.test(run.previewUrl) && (
             <a
               href={run.previewUrl}
               target="_blank"

@@ -1,5 +1,97 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
+import { requireWorkerToken, sameToken, workerTokenArg } from "./workerAuth";
+
+const ACTIVE_LIMIT = 2;
+const WORKER_LEASE_MS = 330_000;
+// Only reviewed legacy *live* runs remain visible during the access-control
+// migration. Operators can replace this allowlist or explicitly publish future
+// seeded demonstrations; custom tasks are always private.
+const reviewedLegacyIds = new Set([
+  "j574101v9qd404jcyq927063y18mpp6w",
+  "j57b8p1s3mvxpzpscs8grxt8dd8mpcss",
+]);
+
+function isPublicDemo(exp: Doc<"experiments">): boolean {
+  const legacy = process.env.HARNESS_LAB_PUBLIC_LEGACY_IDS;
+  const approvedLegacy = legacy === undefined
+    ? reviewedLegacyIds.has(exp._id)
+    : legacy.split(",").map(id => id.trim()).includes(exp._id);
+  return exp.runMode === "live" && !exp.taskSlug.startsWith("custom-") && exp.taskSlug !== "custom" &&
+    (exp.publicDemo === true || (exp.publicDemo === undefined && !exp.readToken &&
+      approvedLegacy && (exp.status === "completed" || exp.status === "failed" || exp.status === "cancelled")));
+}
+
+function canReadExperiment(exp: Doc<"experiments">, readToken?: string): boolean {
+  return isPublicDemo(exp) || sameToken(exp.readToken, readToken);
+}
+
+function redactPublicText(value: string): string {
+  return value
+    .replace(/(?:sk-|gh[pousr]_|github_pat_|ibk_)[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,}/g, "[REDACTED]")
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+/gi, "$1[REDACTED]")
+    .replace(/((?:previewToken|readToken|workerToken|api[_-]?key|access[_-]?token|secret|password)["']?\s*[:=]\s*["']?)[^\s"',&<>]+/gi, "$1[REDACTED]")
+    .replace(/([?&](?:token|signature|previewToken|readToken|api_key|key)=)[^\s"'&#<>]+/gi, "$1[REDACTED]");
+}
+
+function omitExperimentCapabilities(exp: Doc<"experiments">) {
+  const { readToken: _readToken, ...rest } = exp;
+  if (!isPublicDemo(exp)) return rest;
+  return {
+    ...rest,
+    title: redactPublicText(rest.title),
+    orchestratorNote: rest.orchestratorNote ? redactPublicText(rest.orchestratorNote) : undefined,
+    changedVariables: rest.changedVariables.map(diff => ({
+      ...diff,
+      baselineValue: redactPublicText(diff.baselineValue),
+      challengerValue: redactPublicText(diff.challengerValue),
+    })),
+  };
+}
+
+function omitRunCapabilities(run: Doc<"runs"> | null, publicRead = false) {
+  if (!run) return null;
+  const { previewAccessToken: _previewToken, ...rest } = run;
+  if (!publicRead) return rest;
+  return {
+    ...rest,
+    harnessName: redactPublicText(rest.harnessName),
+    previewUrl: rest.previewUrl?.split("?")[0]?.split("#")[0],
+    errorMessage: rest.errorMessage ? redactPublicText(rest.errorMessage) : undefined,
+    diffPreview: rest.diffPreview ? redactPublicText(rest.diffPreview) : undefined,
+    uiSnapshotJson: rest.uiSnapshotJson ? redactPublicText(rest.uiSnapshotJson) : undefined,
+    evaluation: rest.evaluation ? {
+      ...rest.evaluation,
+      summary: redactPublicText(rest.evaluation.summary),
+      checks: rest.evaluation.checks.map(check => ({ ...check, detail: redactPublicText(check.detail) })),
+    } : undefined,
+  };
+}
+
+function publicHarness(harness: Doc<"harnesses"> | null, publicRead: boolean) {
+  if (!harness || !publicRead) return harness;
+  const { baseUrl: _baseUrl, ...model } = harness.model;
+  return {
+    ...harness,
+    model,
+    name: redactPublicText(harness.name),
+    description: redactPublicText(harness.description),
+    systemPrompt: redactPublicText(harness.systemPrompt),
+    moduleOptionsJson: redactPublicText(harness.moduleOptionsJson),
+  };
+}
+
+function publicEvent(event: Doc<"runEvents">, publicRead: boolean) {
+  if (!publicRead) return event;
+  return {
+    ...event,
+    title: redactPublicText(event.title),
+    detail: redactPublicText(event.detail),
+    payloadJson: event.payloadJson ? redactPublicText(event.payloadJson) : undefined,
+  };
+}
 
 const modelConfigArg = v.object({
   provider: v.union(
@@ -80,6 +172,7 @@ const evaluationArg = v.object({
 
 export const upsertTask = mutation({
   args: {
+    workerToken: workerTokenArg,
     slug: v.string(),
     title: v.string(),
     category: v.union(
@@ -101,6 +194,8 @@ export const upsertTask = mutation({
   },
   returns: v.id("tasks"),
   handler: async (ctx, args) => {
+    requireWorkerToken(args.workerToken);
+    const { workerToken: _workerToken, ...taskArgs } = args;
     const existing = await ctx.db
       .query("tasks")
       .withIndex("by_slug", (q) => q.eq("slug", args.slug))
@@ -117,7 +212,7 @@ export const upsertTask = mutation({
       return existing._id;
     }
     return await ctx.db.insert("tasks", {
-      ...args,
+      ...taskArgs,
       createdAt: Date.now(),
     });
   },
@@ -125,6 +220,7 @@ export const upsertTask = mutation({
 
 export const createHarnessVersion = mutation({
   args: {
+    workerToken: workerTokenArg,
     name: v.string(),
     slug: v.string(),
     version: v.number(),
@@ -139,8 +235,10 @@ export const createHarnessVersion = mutation({
   },
   returns: v.id("harnesses"),
   handler: async (ctx, args) => {
+    requireWorkerToken(args.workerToken);
+    const { workerToken: _workerToken, ...harnessArgs } = args;
     return await ctx.db.insert("harnesses", {
-      ...args,
+      ...harnessArgs,
       createdAt: Date.now(),
     });
   },
@@ -148,6 +246,7 @@ export const createHarnessVersion = mutation({
 
 export const createExperimentWithRuns = mutation({
   args: {
+    workerToken: workerTokenArg,
     title: v.string(),
     taskId: v.id("tasks"),
     taskSlug: v.string(),
@@ -178,6 +277,10 @@ export const createExperimentWithRuns = mutation({
     changedVariables: v.array(configDiffArg),
     multiVariableWarning: v.boolean(),
     orchestratorNote: v.optional(v.string()),
+    publicDemo: v.optional(v.boolean()),
+    readToken: v.optional(v.string()),
+    baselinePreviewToken: v.optional(v.string()),
+    challengerPreviewToken: v.optional(v.string()),
   },
   returns: v.object({
     experimentId: v.id("experiments"),
@@ -185,7 +288,18 @@ export const createExperimentWithRuns = mutation({
     challengerRunId: v.id("runs"),
   }),
   handler: async (ctx, args) => {
+    requireWorkerToken(args.workerToken);
     const now = Date.now();
+    if (args.runMode !== "live") throw new Error("Replays must reference existing experiments.");
+    if (!args.readToken || args.readToken.length < 32 || !args.baselinePreviewToken || !args.challengerPreviewToken) throw new Error("Missing experiment read capabilities.");
+    if (args.publicDemo && args.taskSlug.startsWith("custom-")) throw new Error("Custom tasks cannot be published.");
+    const active = [
+      ...await ctx.db.query("experiments").withIndex("by_status", q => q.eq("status", "queued")).order("desc").take(50),
+      ...await ctx.db.query("experiments").withIndex("by_status", q => q.eq("status", "running")).order("desc").take(50),
+    ];
+    const activeFresh = active.filter(exp => (exp.leaseExpiresAt ?? exp.createdAt + WORKER_LEASE_MS) > now && exp.runMode === "live");
+    if (activeFresh.length >= ACTIVE_LIMIT) throw new Error("Global experiment concurrency limit reached.");
+    const leaseExpiresAt = now + WORKER_LEASE_MS;
     const experimentId = await ctx.db.insert("experiments", {
       title: args.title,
       taskId: args.taskId,
@@ -202,6 +316,9 @@ export const createExperimentWithRuns = mutation({
       multiVariableWarning: args.multiVariableWarning,
       status: "queued",
       orchestratorNote: args.orchestratorNote,
+      publicDemo: args.publicDemo === true,
+      readToken: args.readToken,
+      leaseExpiresAt,
       createdAt: now,
     });
 
@@ -220,6 +337,7 @@ export const createExperimentWithRuns = mutation({
       experimentId,
       role: "baseline",
       harnessId: args.baselineHarnessId,
+      previewAccessToken: args.baselinePreviewToken,
       harnessName: args.baselineHarnessName,
       harnessVersion: args.baselineHarnessVersion,
       modelLabel: args.baselineModelLabel,
@@ -234,6 +352,7 @@ export const createExperimentWithRuns = mutation({
       experimentId,
       role: "challenger",
       harnessId: args.challengerHarnessId,
+      previewAccessToken: args.challengerPreviewToken,
       harnessName: args.challengerHarnessName,
       harnessVersion: args.challengerHarnessVersion,
       modelLabel: args.challengerModelLabel,
@@ -244,12 +363,14 @@ export const createExperimentWithRuns = mutation({
       changedFiles: [],
     });
 
+    await ctx.scheduler.runAt(leaseExpiresAt, internal.experiments.expireExperiment, { experimentId });
     return { experimentId, baselineRunId, challengerRunId };
   },
 });
 
 export const updateExperimentStatus = mutation({
   args: {
+    workerToken: workerTokenArg,
     experimentId: v.id("experiments"),
     status: v.union(
       v.literal("queued"),
@@ -264,7 +385,11 @@ export const updateExperimentStatus = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const patch: Record<string, unknown> = { status: args.status };
+    requireWorkerToken(args.workerToken);
+    const exp = await ctx.db.get("experiments", args.experimentId);
+    if (!exp) throw new Error("Experiment not found.");
+    if (["cancelled", "completed", "failed"].includes(exp.status)) return null;
+    const patch: Record<string, unknown> = { status: exp.cancelRequestedAt && args.status !== "running" ? "cancelled" : args.status };
     if (args.orchestratorNote !== undefined) patch.orchestratorNote = args.orchestratorNote;
     if (args.startedAt !== undefined) patch.startedAt = args.startedAt;
     if (args.completedAt !== undefined) patch.completedAt = args.completedAt;
@@ -275,6 +400,7 @@ export const updateExperimentStatus = mutation({
 
 export const updateRunState = mutation({
   args: {
+    workerToken: workerTokenArg,
     runId: v.id("runs"),
     status: v.union(
       v.literal("queued"),
@@ -298,6 +424,10 @@ export const updateRunState = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    requireWorkerToken(args.workerToken);
+    const run = await ctx.db.get("runs", args.runId);
+    if (!run) throw new Error("Run not found.");
+    if (["completed", "failed", "cancelled"].includes(run.status)) return null;
     const patch: Record<string, unknown> = { status: args.status };
     if (args.sandboxId !== undefined) patch.sandboxId = args.sandboxId;
     if (args.previewUrl !== undefined) patch.previewUrl = args.previewUrl;
@@ -316,6 +446,7 @@ export const updateRunState = mutation({
 
 export const appendRunEvents = mutation({
   args: {
+    workerToken: workerTokenArg,
     events: v.array(
       v.object({
         experimentId: v.id("experiments"),
@@ -344,7 +475,12 @@ export const appendRunEvents = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    requireWorkerToken(args.workerToken);
+    if (args.events.length > 100) throw new Error("Event batch too large.");
     for (const ev of args.events) {
+      const run = await ctx.db.get("runs", ev.runId);
+      const exp = await ctx.db.get("experiments", ev.experimentId);
+      if (!run || run.experimentId !== ev.experimentId || !exp || ["completed", "failed", "cancelled"].includes(exp.status)) continue;
       await ctx.db.insert("runEvents", ev);
     }
     return null;
@@ -353,6 +489,7 @@ export const appendRunEvents = mutation({
 
 export const recordMemorySnapshot = mutation({
   args: {
+    workerToken: workerTokenArg,
     experimentId: v.id("experiments"),
     runId: v.id("runs"),
     namespace: v.string(),
@@ -364,31 +501,77 @@ export const recordMemorySnapshot = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await ctx.db.insert("memorySnapshots", args);
+    requireWorkerToken(args.workerToken);
+    const { workerToken: _workerToken, ...snapshot } = args;
+    await ctx.db.insert("memorySnapshots", snapshot);
     return null;
+  },
+});
+
+export const requestCancellation = mutation({
+  args: { workerToken: workerTokenArg, experimentId: v.id("experiments") },
+  handler: async (ctx, args) => {
+    requireWorkerToken(args.workerToken);
+    const exp = await ctx.db.get("experiments", args.experimentId);
+    if (!exp || !["queued", "running"].includes(exp.status)) return false;
+    if (!exp.cancelRequestedAt) await ctx.db.patch("experiments", exp._id, { cancelRequestedAt: Date.now() });
+    return true;
+  },
+});
+
+export const getWorkerControl = query({
+  args: { workerToken: workerTokenArg, experimentId: v.id("experiments") },
+  handler: async (ctx, args) => {
+    requireWorkerToken(args.workerToken);
+    const exp = await ctx.db.get("experiments", args.experimentId);
+    return { shouldStop: !exp || Boolean(exp.cancelRequestedAt) ||
+      !["queued", "running"].includes(exp.status) || Boolean(exp.leaseExpiresAt && exp.leaseExpiresAt <= Date.now()) };
+  },
+});
+
+// A scheduled internal mutation survives a crashed Vercel worker. Provider-side
+// resource TTLs handle sandboxes left behind after a crash.
+export const expireExperiment = internalMutation({
+  args: { experimentId: v.id("experiments") },
+  handler: async (ctx, args) => {
+    const exp = await ctx.db.get("experiments", args.experimentId);
+    if (!exp || !["queued", "running"].includes(exp.status)) return;
+    const status = exp.cancelRequestedAt ? "cancelled" : "failed";
+    const now = Date.now();
+    await ctx.db.patch("experiments", exp._id, {
+      status,
+      completedAt: now,
+      orchestratorNote: status === "cancelled" ? "Cancellation recovered after worker lease expired." : "Worker lease expired; this experiment did not complete.",
+    });
+    const runs = await ctx.db.query("runs").withIndex("by_experiment", q => q.eq("experimentId", exp._id)).take(4);
+    for (const run of runs) {
+      if (!["completed", "failed", "cancelled"].includes(run.status)) {
+        await ctx.db.patch("runs", run._id, { status, completedAt: now, errorMessage: "Worker lease expired." });
+      }
+    }
   },
 });
 
 export const listRecentExperiments = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
-    const cap = Math.min(args.limit ?? 20, 50);
+    const cap = Math.max(1, Math.min(Math.floor(args.limit ?? 20), 50));
     const experiments = await ctx.db
       .query("experiments")
       .withIndex("by_createdAt")
       .order("desc")
-      .take(cap);
+      .take(100);
 
     return await Promise.all(
-      experiments.map(async (exp) => {
+      experiments.filter(isPublicDemo).slice(0, cap).map(async (exp) => {
         const runs = await ctx.db
           .query("runs")
           .withIndex("by_experiment", (q) => q.eq("experimentId", exp._id))
           .take(4);
         return {
-          ...exp,
-          baselineRun: runs.find((r) => r.role === "baseline") ?? null,
-          challengerRun: runs.find((r) => r.role === "challenger") ?? null,
+          ...omitExperimentCapabilities(exp),
+          baselineRun: omitRunCapabilities(runs.find((r) => r.role === "baseline") ?? null, true),
+          challengerRun: omitRunCapabilities(runs.find((r) => r.role === "challenger") ?? null, true),
         };
       }),
     );
@@ -396,11 +579,12 @@ export const listRecentExperiments = query({
 });
 
 export const getExperimentLiveState = query({
-  args: { experimentId: v.id("experiments") },
+  args: { experimentId: v.id("experiments"), readToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const experiment = await ctx.db.get("experiments", args.experimentId);
-    if (!experiment) return null;
+    if (!experiment || !canReadExperiment(experiment, args.readToken)) return null;
 
+    const publicRead = isPublicDemo(experiment);
     const runs = await ctx.db
       .query("runs")
       .withIndex("by_experiment", (q) => q.eq("experimentId", args.experimentId))
@@ -432,25 +616,28 @@ export const getExperimentLiveState = query({
       .take(100);
 
     return {
-      experiment,
-      baselineRun,
-      challengerRun,
-      baselineEvents,
-      challengerEvents,
-      memoryOps,
+      experiment: omitExperimentCapabilities(experiment),
+      baselineRun: omitRunCapabilities(baselineRun, publicRead),
+      challengerRun: omitRunCapabilities(challengerRun, publicRead),
+      baselineHarness: publicHarness(await ctx.db.get("harnesses", experiment.baselineHarnessId), publicRead),
+      challengerHarness: publicHarness(await ctx.db.get("harnesses", experiment.challengerHarnessId), publicRead),
+      baselineEvents: baselineEvents.map(ev => publicEvent(ev, publicRead)),
+      challengerEvents: challengerEvents.map(ev => publicEvent(ev, publicRead)),
+      memoryOps: publicRead ? memoryOps.map(op => ({ ...op, summary: redactPublicText(op.summary) })) : memoryOps,
     };
   },
 });
 
 export const getRunPreviewSnapshot = query({
-  args: { runId: v.id("runs") },
+  args: { runId: v.id("runs"), previewToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const run = await ctx.db.get("runs", args.runId);
     if (!run) return null;
     const exp = await ctx.db.get("experiments", run.experimentId);
+    if (!exp || (!isPublicDemo(exp) && !sameToken(run.previewAccessToken, args.previewToken))) return null;
     return {
       taskSlug: exp?.taskSlug ?? "",
-      uiSnapshotJson: run.uiSnapshotJson ?? null,
+      uiSnapshotJson: run.uiSnapshotJson ? (isPublicDemo(exp) ? redactPublicText(run.uiSnapshotJson) : run.uiSnapshotJson) : null,
     };
   },
 });

@@ -148,6 +148,12 @@ export default defineSchema({
       v.literal("cancelled"),
     ),
     orchestratorNote: v.optional(v.string()),
+    // Explicit publication only for new seeded demos. Legacy seeded runs remain
+    // visible; all custom tasks and unshared new experiments are private.
+    publicDemo: v.optional(v.boolean()),
+    readToken: v.optional(v.string()),
+    cancelRequestedAt: v.optional(v.number()),
+    leaseExpiresAt: v.optional(v.number()),
     startedAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),
     createdAt: v.number(),
@@ -171,6 +177,7 @@ export default defineSchema({
     ),
     sandboxId: v.optional(v.string()),
     previewUrl: v.optional(v.string()),
+    previewAccessToken: v.optional(v.string()),
     status: v.union(
       v.literal("queued"),
       v.literal("provisioning"),
@@ -230,4 +237,12 @@ export default defineSchema({
   })
     .index("by_experiment", ["experimentId", "timestamp"])
     .index("by_namespace", ["namespace", "timestamp"]),
+  // One explicitly requested bounded model analysis per completed experiment.
+  experimentDebriefs: defineTable({
+    experimentId: v.id("experiments"),
+    status: v.union(v.literal("pending"), v.literal("ready"), v.literal("unavailable")),
+    requestedAt: v.number(),
+    completedAt: v.optional(v.number()),
+    resultJson: v.optional(v.string()),
+  }).index("by_experiment", ["experimentId"]),
 });

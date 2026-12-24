@@ -71,7 +71,7 @@ Source of truth: `.agents/skills/buildbreak/references/partners.md`. Use these e
 
 *Participant credits note (from `buildbreak.sh`):* Daytona, Photon, and Anchor Browser email credits to every builder upon event signup.
 
-## 5. Integrations Status (Verified vs. Planned)
+## 5. Original V1 Integrations Status (Source / Configuration at Dec 24 Audit)
 
 ### Verified in Repository (Active Code/Config)
 - **`convex` (Convex):** Authoritative schema (`convex/schema.ts`), 12 indexes, queries/mutations (`convex/experiments.ts`), and live `useQuery` subscriptions (`src/components/HarnessLabApp.tsx`).
@@ -85,18 +85,19 @@ Source of truth: `.agents/skills/buildbreak/references/partners.md`. Use these e
 - **`instabox` (Instabox):** Alternative VM backend calling `api.instabox.sh` (`src/lib/partners/instabox.ts`) — requires `INSTABOX_API_KEY`.
 - **`sentry` (Sentry):** `@sentry/nextjs` redacted error capture and partner tracing (`src/lib/partners/sentry.ts`) — requires `SENTRY_DSN`.
 
-## 6. Current Setup Status
+## 6. Current Setup and Deployment Status
 
-- **Application:** Harness Lab V1 built on Next.js (`16.5.3`), React (`19.3.1`), TypeScript (`5.9.3`), Convex (`1.52.0`), and Pi core (`@earendil-works/pi-agent-core@1.11.0`, `@earendil-works/pi-ai@1.11.0`, `@earendil-works/pi-schema@1.11.0`).
-- **Challenges & Hidden Graders:** 3 seeded challenges (`challenges/`) with independent hidden evaluators (`graders/`): `react-kanban-bugfix`, `webhook-verifier-docs`, and `react-kanban-memory-followup`.
-- **Convex local dev:** Local anonymous backend configured (`http://127.0.0.1:3210`, schema + 12 indexes pushed).
-- **Repo hygiene:** Local Git initialized on `main` (uncommitted, no remote, nothing pushed or deployed).
+- Application: Harness Lab — Agent Wind Tunnel, Next.js + React + TypeScript + Pi core. Public repository and Vercel live site established on Dec 24, 2026.
+- Public repo: https://github.com/kpsr01/harness_lab
+- Existing live app: https://harness-lab-plum.vercel.app/
+- Existing Convex backend: https://colorful-narwhal-887.convex.cloud
+- Initial audited deployed commit: `fcddb29b6804fd7c580aef6ace3498aefa70381a`. All 11 original commits are dated Dec 24.
+- Five live paired experiments and four replay records were observed during the Dec 24 audit. In one live Firecrawl specification comparison, the baseline scored 0/6, challenger 6/6. Multiple harness variables changed. The original Kanban pair scored 6/6 both sides with different speed. No live memory events were observed and the latest inspected Anchor attempts errored.
+- The competition upgrade adds an arena, evidence-linked debrief/X-Ray, ablation, secured operator execution, browser-based grading and other audited changes. See `hackathon.md` and the deployment checklist for actual verification status; do not equate working source or dependency with a deployed partner success.
 
-## 7. Blockers & User Actions Needed
+## 7. Remaining Setup and Submission
 
-1. **Product & partner selection:** Decide the application idea and which official Build Break partners to integrate meaningfully.
-2. **Convex cloud account & deployment:** Local anonymous backend (`127.0.0.1:3210`) works for local dev, but shipping requires authenticating with Convex (`npx convex login`) and deploying a real cloud deployment (`npx convex deploy`).
-3. **Public GitHub repository:** Create a public GitHub repo, add it as `origin`, and commit/push code before submission.
-4. **Public live frontend URL:** Deploy the Next.js frontend (e.g., Vercel or Convex static hosting) connected to the production Convex deployment.
-5. **Partner credentials:** Obtain API keys / claim participant credits (Daytona, Photon, Anchor Browser, and any other selected partners) and configure them in `.env.local` and Convex environment variables (`npx convex env set`).
-6. **Event registration & submission:** Register via Luma (`https://luma.com/convex-h7da?tk=rPqMDR`) and submit on `https://buildbreak.sh/` before Dec 27 at 11:59 PM PT (Dec 28, 1:29 PM IST).
+1. Coordinate the upgraded Convex functions and Next.js deployment using the existing authenticated accounts; see [deployment checklist](docs/DEPLOYMENT_CHECKLIST.md).
+2. Configure independent server-only worker and operator access secrets, trusted app origin, and optional WorkOS AuthKit. Never share secrets publicly.
+3. Perform bounded live smoke tests with authorized partner/model credits, including updated browser and memory modules; verify real event and grader evidence. Update actual partner status and commit references in `hackathon.md`.
+4. Confirm Luma registration and eligibility, prepare a concise demo recording and submit on https://buildbreak.sh/ before Dec 27 at 11:59 PM PT (Dec 28, 1:29 PM IST). Do not present scripted or hypothetical results as measured facts.

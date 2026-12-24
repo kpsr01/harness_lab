@@ -161,8 +161,20 @@ export function getColumnCounts(cards) {
       expect(chalRun.stoppedReason).toBe("completed");
       expect(chalEvents.some((t) => t.includes("Plan Mode blocked write"))).toBe(true);
       expect(chalEvents.some((t) => t.includes("/goal verified complete"))).toBe(true);
-      expect(chalEval.passed).toBe(true);
-      expect(chalEval.passedChecks).toBe(6);
+      const browserUnavailable = chalEval.checks.filter(
+        (check) => check.category === "ui" && check.detail.startsWith("Chromium preview unavailable:"),
+      );
+      if (browserUnavailable.length && process.env.HARNESS_LAB_REQUIRE_BROWSER !== "1") {
+        // A developer machine without Chromium may run the core suite. This
+        // explicitly verifies failure-closed grading, NOT a successful UI grade.
+        console.warn("Chromium unavailable: validating four functional checks and fail-closed UI checks; set HARNESS_LAB_REQUIRE_BROWSER=1 for the full browser suite.");
+        expect(browserUnavailable).toHaveLength(2);
+        expect(chalEval.passed).toBe(false);
+        expect(chalEval.passedChecks).toBe(4);
+      } else {
+        expect(chalEval.passed).toBe(true);
+        expect(chalEval.passedChecks).toBe(6);
+      }
 
       const diff = computeHarnessDiff(baselineHarness, challengerHarness);
       const preflight = buildPreflightPlan({
@@ -177,13 +189,18 @@ export function getColumnCounts(cards) {
         challengerEval: chalEval,
         multiVariableWarning: preflight.multiVariableWarning,
       });
-      expect(synthesis.winner).toBe("challenger");
-      expect(synthesis.deltas.scoreDelta).toBe(1);
+      if (browserUnavailable.length) {
+        expect(synthesis.winner).toBe("ungraded");
+        expect(synthesis.deltas.scoreDelta).toBeNull();
+      } else {
+        expect(synthesis.winner).toBe("challenger");
+        expect(synthesis.deltas.scoreDelta).toBe(chalEval.score - baseEval.score);
+      }
     } finally {
       await baseSandbox.destroy();
       await chalSandbox.destroy();
     }
-  });
+  }, 90_000);
 
   it("grades Challenge 2 (firecrawl-buildbreak-spec) independently", async () => {
     const task = getTaskBySlug("firecrawl-buildbreak-spec")!;
@@ -247,7 +264,9 @@ export function validateSubmission(entry) {
       createDefaultChallengerHarness(["parallel_tools", "supermemory"]),
     );
     expect(exported.typescriptCode).toContain("@earendil-works/pi-agent-core");
-    expect(exported.typescriptCode).toContain('toolExecution: "parallel"');
+    expect(exported.typescriptCode).toContain('memory_search');
+    expect(exported.typescriptCode).toContain('runPiAgent');
+    expect(exported.filename).toMatch(/\.harness\.mjs$/);
     expect(exported.configJson).toContain("supermemory");
   });
 

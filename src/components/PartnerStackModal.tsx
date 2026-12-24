@@ -1,5 +1,6 @@
 "use client";
 
+import { ModalSurface } from "@/components/ModalSurface";
 import { ExternalLink, X } from "lucide-react";
 import type { ModelProvider, PartnerReadiness } from "@/lib/types/harness";
 
@@ -13,8 +14,7 @@ export function PartnerStackModal({
   onClose: () => void;
 }) {
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+    <ModalSurface onClose={onClose} label="Partner integration evidence">
         <div
           style={{
             display: "flex",
@@ -28,7 +28,7 @@ export function PartnerStackModal({
               Partner & Model Credential Readiness
             </h3>
             <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--text-secondary)" }}>
-              Live server-side status. Missing credentials are reported honestly — never simulated.
+              Credentials are checked server-side. Configuration does not establish that a live API call succeeded; recorded evidence is shown separately.
             </p>
           </div>
           <button type="button" className="btn" onClick={onClose}>
@@ -45,7 +45,7 @@ export function PartnerStackModal({
               key={name}
               className={info.configured ? "badge badge-emerald mono" : "badge badge-amber mono"}
             >
-              {name}: {info.configured ? "ready" : `set ${info.envVar}`}
+              {name}: {info.configured ? "configured" : `set ${info.envVar}`}
             </span>
           ))}
         </div>
@@ -81,25 +81,16 @@ export function PartnerStackModal({
                   {p.role}
                 </div>
               </div>
-              <span
-                className={
-                  p.mode === "live"
-                    ? "badge badge-emerald mono"
-                    : p.mode === "fallback"
-                      ? "badge badge-cyan mono"
-                      : "badge badge-amber mono"
-                }
-              >
-                {p.mode === "live"
-                  ? "LIVE"
-                  : p.mode === "fallback"
-                    ? "FALLBACK (local-isolated)"
-                    : `MISSING ${p.missingEnvVars.join(", ")}`}
-              </span>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5, maxWidth: "48%" }}>
+                <span className={p.configured ? "badge badge-emerald mono" : "badge badge-amber mono"}>
+                  {p.configured ? "CONFIGURED" : `MISSING ${p.missingEnvVars.join(", ")}`}
+                </span>
+                {p.evidence && <span className={`badge ${p.evidence.status === "observed" ? "badge-emerald" : p.evidence.status === "failed" ? "badge-rose" : ""}`}>{p.evidence.status}</span>}
+                {p.evidence && <span style={{fontSize: 10, color: "var(--text-secondary)", textAlign: "right"}}>{p.evidence.detail}</span>}
+              </div>
             </div>
           ))}
         </div>
-      </div>
-    </div>
+    </ModalSurface>
   );
 }

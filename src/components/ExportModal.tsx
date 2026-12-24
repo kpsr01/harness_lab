@@ -1,5 +1,6 @@
 "use client";
 
+import { ModalSurface } from "@/components/ModalSurface";
 import { useState } from "react";
 import { Check, Copy, Download, X } from "lucide-react";
 
@@ -36,8 +37,7 @@ export function ExportModal({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+    <ModalSurface onClose={onClose} label="Export harness">
         <div
           style={{
             display: "flex",
@@ -49,7 +49,7 @@ export function ExportModal({
           <div>
             <h3 style={{ margin: 0, fontSize: 16 }}>Export Runnable Harness</h3>
             <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--text-secondary)" }}>
-              Standalone Pi-core TypeScript runner and JSON configuration.
+              Runnable ESM harness bundle and configuration for the selected experiment.
             </p>
           </div>
           <button type="button" className="btn" onClick={onClose}>
@@ -93,7 +93,6 @@ export function ExportModal({
         </div>
 
         <pre className="code-block mono">{activeContent}</pre>
-      </div>
-    </div>
+    </ModalSurface>
   );
 }

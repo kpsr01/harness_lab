@@ -2,11 +2,14 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { ConvexHttpClient } from "convex/browser";
+import type { ConvexHttpClient } from "convex/browser";
+import { createWorkerConvexClient, getWorkerToken } from "./convex-client";
+import { allowLocalBackend } from "@/lib/security/operator-session";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { runPiAgent, type PiRunEventPayload } from "@/lib/agent/pi-runner";
 import { getTaskBySlug } from "@/lib/challenges/catalog";
+import { importGitHubSnapshot } from "@/lib/workspace/github-snapshot";
 import { runIndependentGrader } from "@/lib/grader/runner";
 import { computeHarnessDiff } from "@/lib/modules/registry";
 import { DaytonaSandboxSession, isDaytonaConfigured } from "@/lib/partners/daytona";
@@ -14,12 +17,15 @@ import { InstaboxSandboxSession, isInstaboxConfigured } from "@/lib/partners/ins
 import { LocalIsolatedSandbox } from "@/lib/partners/local-sandbox";
 import {
   buildPreflightPlan,
-  synthesizeExperimentComparison,
+  executeMastraPairedRace,
 } from "@/lib/partners/mastra";
 import type { SandboxSession } from "@/lib/partners/sandbox";
-import { captureRedactedError } from "@/lib/partners/sentry";
+import { selectPriorMemoryLanes, type PriorLaneMemory, type PriorMemoryLanes } from "@/lib/partners/prior-memory";
+import { captureRedactedError, redactSensitiveText } from "@/lib/partners/sentry";
+import { type ProviderKeys, requestKeyForProvider, redactRequestKeys } from "@/lib/security/provider-keys";
 import {
-  createSupermemoryAdapter,
+  seedProjectMemory,
+  importPriorRunMemory,
   isSupermemoryConfigured,
 } from "@/lib/partners/supermemory";
 import type {
@@ -40,14 +46,6 @@ import {
 } from "./state";
 
 export { cancelRunningExperiment, getActiveExperimentCount };
-
-function getConvexClient(): ConvexHttpClient {
-  const url = process.env.NEXT_PUBLIC_CONVEX_URL;
-  if (!url) {
-    throw new Error("NEXT_PUBLIC_CONVEX_URL is not configured.");
-  }
-  return new ConvexHttpClient(url);
-}
 
 async function createSandbox(
   backend: SandboxBackend,
@@ -79,6 +77,7 @@ async function createSandbox(
       sourceWorkspaceDir,
     });
   }
+  if (!allowLocalBackend()) throw new Error("Local execution requires explicit trusted development opt-in.");
   return await LocalIsolatedSandbox.create({
     experimentId,
     role,
@@ -95,6 +94,26 @@ export interface LaunchExperimentInput {
   sandboxBackend: SandboxBackend;
   memoryMode: MemoryMode;
   appOrigin?: string;
+  publishDemo?: boolean;
+  providerKeys?: ProviderKeys;
+  memorySource?: { experimentId: string; readToken: string };
+}
+
+async function authorizePriorMemory(
+  convex: ConvexHttpClient, input: LaunchExperimentInput, task: TaskManifest,
+): Promise<PriorMemoryLanes> {
+  if (!input.memorySource) return {};
+  if (input.publishDemo || input.memoryMode === "cold" || !task.memoryFollowUpOf) {
+    throw new Error("Prior-run memory requires a related, private warm or held-out task.");
+  }
+  const source = await convex.query(api.experiments.getExperimentLiveState, {
+    experimentId: input.memorySource.experimentId as Id<"experiments">,
+    readToken: input.memorySource.readToken,
+  }).catch(() => null);
+  return selectPriorMemoryLanes(source, task.memoryFollowUpOf, {
+    baseline: input.baseline.enabledModules,
+    challenger: input.challenger.enabledModules,
+  });
 }
 
 async function materializeCustomTask(customTask: CustomTaskInput): Promise<{
@@ -108,55 +127,81 @@ async function materializeCustomTask(customTask: CustomTaskInput): Promise<{
     throw new Error("Custom task instructions are required.");
   }
 
-  const tempWorkspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "harness-custom-"));
-  await fs.writeFile(
-    path.join(tempWorkspaceDir, "package.json"),
-    JSON.stringify({ name: "custom-harness-task", version: "1.0.0", type: "module" }, null, 2),
-    "utf8",
-  );
-  await fs.writeFile(
-    path.join(tempWorkspaceDir, "TASK.md"),
-    `# ${title}\n\n${instructions}\n`,
-    "utf8",
-  );
-
-  if (customTask.starterFileName?.trim()) {
-    const cleanName = customTask.starterFileName.trim().replace(/^\/+/, "");
-    const target = path.resolve(tempWorkspaceDir, cleanName);
-    if (target.startsWith(tempWorkspaceDir)) {
-      await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.writeFile(target, customTask.starterFileContent ?? "", "utf8");
-    }
+  if (title.length > 160 || instructions.length > 20_000 ||
+      (customTask.starterFileContent?.length ?? 0) > 200_000 ||
+      (customTask.verifyCommand?.length ?? 0) > 1000) {
+    throw new Error("Custom task is too large.");
   }
 
-  const hash = crypto
-    .createHash("sha256")
-    .update(`${title}\n${instructions}\n${customTask.starterFileName ?? ""}\n${customTask.starterFileContent ?? ""}`)
-    .digest("hex")
-    .slice(0, 12);
+  const tempWorkspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "harness-custom-"));
+  try {
+    let baseCommit = "custom-snapshot";
+    let snapshotHash: string;
+    let sourceDescription = "";
+    if (customTask.githubRepo) {
+      if (customTask.starterFileName?.trim() || customTask.starterFileContent?.trim()) {
+        throw new Error("Select a GitHub snapshot OR a custom starter file, not both.");
+      }
+      const imported = await importGitHubSnapshot(customTask.githubRepo, tempWorkspaceDir);
+      baseCommit = imported.commitSha;
+      snapshotHash = imported.snapshotHash;
+      sourceDescription = `GitHub ${imported.repository} @ ${baseCommit.slice(0, 10)} · ${imported.files} files. `;
+    } else {
+      await fs.writeFile(
+        path.join(tempWorkspaceDir, "package.json"),
+        JSON.stringify({ name: "custom-harness-task", version: "1.0.0", type: "module" }, null, 2),
+        "utf8",
+      );
+      await fs.writeFile(
+        path.join(tempWorkspaceDir, "TASK.md"),
+        `# ${title}\n\n${instructions}\n`,
+        "utf8",
+      );
+      if (customTask.starterFileName?.trim()) {
+        const cleanName = customTask.starterFileName.trim();
+        if (cleanName.split("/").some((part) => !part || part === "." || part === ".." ||
+          /[\\:\u0000-\u001f]/.test(part) || /^(?:\.git|\.env(?:\..*)?|graders|node_modules|\.next)$/i.test(part)) ||
+          ["package.json", "TASK.md"].includes(cleanName)) {
+          throw new Error("Unsafe or reserved starter file path.");
+        }
+        const target = path.resolve(tempWorkspaceDir, cleanName);
+        if (!target.startsWith(tempWorkspaceDir + path.sep)) throw new Error("Starter file path escapes workspace.");
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.writeFile(target, customTask.starterFileContent ?? "", { encoding: "utf8", flag: "wx" });
+      }
+      snapshotHash = crypto.createHash("sha256")
+        .update(JSON.stringify([title, instructions, customTask.starterFileName ?? "", customTask.starterFileContent ?? ""]))
+        .digest("hex");
+    }
 
-  const task: TaskManifest = {
-    slug: `custom-${hash}`,
-    title,
-    category: "custom",
-    difficulty: "intermediate",
-    description: instructions.slice(0, 180),
-    instructions,
-    workspaceDir: tempWorkspaceDir,
-    graderDir: "",
-    baseCommit: "custom-snapshot",
-    snapshotHash: hash,
-    evaluatorVersion: customTask.verifyCommand?.trim()
-      ? "custom-command@1.0.0"
-      : "custom-workspace@1.0.0",
-    recommendedModules: ["plan_mode", "goal_mode", "parallel_tools", "verification_loop"],
-  };
-
-  return {
-    task,
-    tempWorkspaceDir,
-    verifyCommand: customTask.verifyCommand?.trim() || undefined,
-  };
+    const experimentHash = crypto.createHash("sha256")
+      .update(JSON.stringify([snapshotHash, instructions, customTask.verifyCommand?.trim() ?? ""]))
+      .digest("hex").slice(0, 16);
+    const task: TaskManifest = {
+      slug: `custom-${experimentHash}`,
+      title,
+      category: "custom",
+      difficulty: "intermediate",
+      description: sourceDescription + instructions.slice(0, 180),
+      instructions,
+      workspaceDir: tempWorkspaceDir,
+      graderDir: "",
+      baseCommit,
+      snapshotHash,
+      evaluatorVersion: customTask.verifyCommand?.trim()
+        ? "custom-command@1.0.0"
+        : "custom-ungraded@1.0.0",
+      recommendedModules: ["plan_mode", "goal_mode", "parallel_tools", "verification_loop"],
+    };
+    return {
+      task,
+      tempWorkspaceDir,
+      verifyCommand: customTask.verifyCommand?.trim() || undefined,
+    };
+  } catch (error) {
+    await fs.rm(tempWorkspaceDir, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 export async function launchLiveExperiment(input: LaunchExperimentInput): Promise<{
@@ -164,6 +209,7 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
   baselineRunId: Id<"runs">;
   challengerRunId: Id<"runs">;
   runPromise: Promise<void>;
+  privateReadToken?: string;
 }> {
   if (activeControllers.size >= MAX_CONCURRENT_EXPERIMENTS) {
     throw new Error(
@@ -171,10 +217,17 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     );
   }
 
+  const convex = createWorkerConvexClient();
+  if (input.sandboxBackend === "local-isolated" && !allowLocalBackend()) throw new Error("Local execution disabled.");
+  const readToken = crypto.randomBytes(32).toString("base64url");
+  const baselinePreviewToken = crypto.randomBytes(32).toString("base64url");
+  const challengerPreviewToken = crypto.randomBytes(32).toString("base64url");
+  const publicDemo = input.publishDemo === true && input.taskSlug !== "custom";
   let task: TaskManifest;
   let tempCustomDir: string | undefined;
   let customVerifyCommand: string | undefined;
 
+  try {
   if (input.taskSlug === "custom" && input.customTask) {
     const materialized = await materializeCustomTask(input.customTask);
     task = materialized.task;
@@ -188,8 +241,8 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     task = seeded;
   }
 
-  const convex = getConvexClient();
-
+  const priorMemory = await authorizePriorMemory(convex, input, task);
+  // Do not persist or forward the source read capability beyond authorization.
   const taskId = await convex.mutation(api.experiments.upsertTask, {
     slug: task.slug,
     title: task.title,
@@ -269,6 +322,10 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     changedVariables,
     multiVariableWarning: preflight.multiVariableWarning,
     orchestratorNote: preflight.note,
+    publicDemo,
+    readToken,
+    baselinePreviewToken,
+    challengerPreviewToken,
   });
 
   const controller = new AbortController();
@@ -284,14 +341,22 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     challenger: input.challenger,
     sandboxBackend: input.sandboxBackend,
     memoryMode: input.memoryMode,
+    priorMemory,
+    providerKeys: input.providerKeys,
     appOrigin: input.appOrigin,
+    baselinePreviewToken: publicDemo ? undefined : baselinePreviewToken,
+    challengerPreviewToken: publicDemo ? undefined : challengerPreviewToken,
     multiVariableWarning: preflight.multiVariableWarning,
     controller,
     customVerifyCommand,
     tempCustomDir,
   });
 
-  return { ...created, runPromise };
+  return { ...created, runPromise, privateReadToken: publicDemo ? undefined : readToken };
+  } catch (err) {
+    if (tempCustomDir) await fs.rm(tempCustomDir, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 async function executeSingleAgentRun(params: {
@@ -300,10 +365,13 @@ async function executeSingleAgentRun(params: {
   runId: Id<"runs">;
   role: "baseline" | "challenger";
   harness: HarnessConfig;
+  providerKey?: string;
   task: TaskManifest;
   sandboxBackend: SandboxBackend;
   memoryMode: MemoryMode;
+  priorMemory?: PriorLaneMemory;
   appOrigin?: string;
+  previewToken?: string;
   signal: AbortSignal;
   customVerifyCommand?: string;
 }): Promise<{ metrics: RunMetrics; evaluation?: EvaluationResult; failed: boolean }> {
@@ -312,7 +380,16 @@ async function executeSingleAgentRun(params: {
   let seq = 0;
   let sandbox: SandboxSession | null = null;
   const memoryNamespace = `exp:${experimentId}:${role}`;
+  const hostedPreviewUrl = params.appOrigin
+    ? `${params.appOrigin}/api/preview/${runId}${params.previewToken ? "?previewToken=" + encodeURIComponent(params.previewToken) : ""}`
+    : undefined;
+  const sanitizeLog = (value: string) => {
+    let text = params.previewToken ? value.split(params.previewToken).join("[REDACTED]") : value;
+    if (params.providerKey) text = text.split(params.providerKey).join("[REDACTED]");
+    return redactSensitiveText(text);
+  };
 
+  const scrubKey = (value: string) => params.providerKey ? value.split(params.providerKey).join("[REDACTED]") : value;
   const pushEvent = async (ev: PiRunEventPayload) => {
     seq += 1;
     await convex
@@ -324,10 +401,11 @@ async function executeSingleAgentRun(params: {
             seq,
             timestamp: Date.now(),
             kind: ev.kind,
-            title: ev.title,
-            detail: ev.detail,
+            title: sanitizeLog(ev.title).slice(0, 240),
+            detail: sanitizeLog(ev.detail).slice(0, 8000),
             toolName: ev.toolName,
-            payloadJson: ev.payloadJson,
+            // Never persist raw credentials/capability URLs inside event payloads.
+            payloadJson: ev.payloadJson ? sanitizeLog(ev.payloadJson).slice(0, 8000) : undefined,
           },
         ],
       })
@@ -362,7 +440,7 @@ async function executeSingleAgentRun(params: {
         const text = await fs
           .readFile(path.join(task.workspaceDir, entry.name), "utf8")
           .catch(() => "");
-        filesMap[entry.name] = text.slice(0, 45_000);
+        filesMap[entry.name] = scrubKey(text).slice(0, 45_000);
       }
       if (Object.keys(filesMap).length === 0) return undefined;
       lastSnapshotFingerprint = computeFingerprint(filesMap, "");
@@ -394,6 +472,7 @@ async function executeSingleAgentRun(params: {
       detail: `Starting fresh isolated workspace from snapshot ${task.snapshotHash}`,
     });
 
+    if (params.signal.aborted) throw new Error("Experiment cancelled before sandbox provisioning.");
     sandbox = await createSandbox(
       params.sandboxBackend,
       experimentId,
@@ -445,7 +524,7 @@ async function executeSingleAgentRun(params: {
 
         for (const rel of ordered) {
           const text = await sandbox.readFile(rel).catch(() => "");
-          filesMap[rel] = text.slice(0, 45_000);
+          filesMap[rel] = scrubKey(text).slice(0, 45_000);
         }
 
         const diffSummary = await sandbox.getDiffSummary().catch(() => ({
@@ -459,7 +538,7 @@ async function executeSingleAgentRun(params: {
             ([name, body]) => /\.html?$/i.test(name) && body.trim().length > 0,
           );
 
-        const trimmedDiff = diffSummary.unifiedDiff.slice(0, 16_000);
+        const trimmedDiff = scrubKey(diffSummary.unifiedDiff).slice(0, 16_000);
         const fingerprint = computeFingerprint(filesMap, trimmedDiff);
         const changed = force || fingerprint !== lastSnapshotFingerprint;
         if (changed) {
@@ -477,7 +556,7 @@ async function executeSingleAgentRun(params: {
         return {
           uiSnapshotJson,
           changedFiles: diffSummary.changedFiles,
-          diffPreview: diffSummary.unifiedDiff,
+          diffPreview: scrubKey(diffSummary.unifiedDiff),
           hasHtmlPreview,
           changed,
         };
@@ -488,9 +567,7 @@ async function executeSingleAgentRun(params: {
 
     const initialSnap = await captureWorkspaceSnapshot(true);
     const livePreviewUrl =
-      initialSnap.hasHtmlPreview && params.appOrigin
-        ? `${params.appOrigin}/api/preview/${runId}`
-        : sandbox.previewUrl;
+      initialSnap.hasHtmlPreview ? hostedPreviewUrl : undefined;
 
     await convex.mutation(api.experiments.updateRunState, {
       runId,
@@ -500,52 +577,55 @@ async function executeSingleAgentRun(params: {
       uiSnapshotJson: initialSnap.uiSnapshotJson,
     });
 
-    // Warm/Held-Out Supermemory Seeding (strictly isolated to this run's namespace)
-    if (
+    // An actual completed previous model session takes precedence over the
+    // provided archival fixture, which is merely a controlled test setup.
+    if (params.priorMemory && harness.enabledModules.includes("supermemory")) {
+      const imported = await importPriorRunMemory({
+        namespace: memoryNamespace,
+        authorizedSourceNamespace: params.priorMemory.namespace,
+        sourceRunId: params.priorMemory.runId,
+        query: task.instructions.slice(0, 1500),
+        signal: params.signal,
+      });
+      const provenance = `Imported ${imported.noteCount} retrievable notes from prior live ${role} run ${params.priorMemory.runId}, then verified indexing and recall in this fresh namespace.`;
+      await pushEvent({ kind: "memory", title: "Supermemory previous-run recall verified", detail: provenance, toolName: "memory_search" });
+      await convex.mutation(api.experiments.recordMemorySnapshot, {
+        experimentId, runId, namespace: memoryNamespace, operation: "write", provider: "supermemory",
+        summary: provenance, resultCount: imported.noteCount, timestamp: Date.now(),
+      });
+    } else if (
       params.memoryMode !== "cold" &&
       harness.enabledModules.includes("supermemory") &&
       task.warmMemoryNotes &&
       task.warmMemoryNotes.length > 0 &&
       isSupermemoryConfigured()
     ) {
-      try {
-        const mem = createSupermemoryAdapter(memoryNamespace);
-        for (const note of task.warmMemoryNotes) {
-          await mem.save(note, {
-            experimentId,
-            role,
-            taskSlug: task.slug,
-            memoryMode: params.memoryMode,
-          });
-        }
-        await pushEvent({
-          kind: "memory",
-          title: `Supermemory warm namespace seeded (${task.warmMemoryNotes.length} ADRs)`,
-          detail: `Namespace ${memoryNamespace} (${params.memoryMode} mode) initialized with Session 1 project conventions.`,
-          toolName: "memory_save",
-        });
-        await convex
-          .mutation(api.experiments.recordMemorySnapshot, {
-            experimentId,
-            runId,
-            namespace: memoryNamespace,
-            operation: "write",
-            provider: "supermemory",
-            summary: `Seeded ${task.warmMemoryNotes.length} Session 1 ADRs (${params.memoryMode} mode)`,
-            resultCount: task.warmMemoryNotes.length,
-            timestamp: Date.now(),
-          })
-          .catch(() => {});
-        // Allow brief indexing propagation before first agent search
-        await new Promise((r) => setTimeout(r, 1500));
-      } catch (err) {
-        await pushEvent({
-          kind: "memory",
-          title: "Supermemory warm seeding failed",
-          detail: err instanceof Error ? err.message : String(err),
-          toolName: "memory_save",
-        });
-      }
+      const seeded = await seedProjectMemory({
+        namespace: memoryNamespace,
+        notes: task.warmMemoryNotes,
+        metadata: { experimentId, role, taskSlug: task.slug, memoryMode: params.memoryMode },
+        signal: params.signal,
+      });
+      await pushEvent({
+        kind: "memory",
+        title: `Supermemory archive indexed and recalled (${seeded.noteCount} ADRs)`,
+        detail: "A provided session archive was seeded into this lane's fresh namespace and searchable recall was confirmed before the measured run.",
+        toolName: "memory_save",
+      });
+      await convex.mutation(api.experiments.recordMemorySnapshot, {
+        experimentId,
+        runId,
+        namespace: memoryNamespace,
+        operation: "write",
+        provider: "supermemory",
+        summary: `Seeded and recalled ${seeded.noteCount} provided archive ADRs (${params.memoryMode} mode).`,
+        resultCount: seeded.noteCount,
+        timestamp: Date.now(),
+      });
+    } else if (params.memoryMode !== "cold" &&
+      harness.enabledModules.includes("supermemory") &&
+      task.warmMemoryNotes && task.warmMemoryNotes.length > 0) {
+      throw new Error("Supermemory is unavailable; cannot perform the requested warm comparison.");
     }
 
     let lastMetricsPush = 0;
@@ -566,6 +646,7 @@ async function executeSingleAgentRun(params: {
       experimentId,
       role,
       harness,
+      providerKey: params.providerKey,
       taskInstructions: task.instructions,
       sandbox,
       livePreviewUrl,
@@ -583,8 +664,8 @@ async function executeSingleAgentRun(params: {
               uiSnapshotJson: snap.uiSnapshotJson,
               changedFiles: snap.changedFiles,
               diffPreview: snap.diffPreview,
-              ...(snap.hasHtmlPreview && params.appOrigin
-                ? { previewUrl: `${params.appOrigin}/api/preview/${runId}` }
+              ...(snap.hasHtmlPreview && hostedPreviewUrl
+                ? { previewUrl: hostedPreviewUrl }
                 : {}),
             })
             .catch(() => {});
@@ -598,7 +679,7 @@ async function executeSingleAgentRun(params: {
             namespace: op.namespace,
             operation: op.operation,
             provider: op.provider,
-            summary: op.summary,
+            summary: sanitizeLog(op.summary).slice(0, 2000),
             resultCount: op.resultCount,
             timestamp: Date.now(),
           })
@@ -640,7 +721,7 @@ async function executeSingleAgentRun(params: {
     };
     const finalUiSnapshot = finalSnap.uiSnapshotJson;
 
-    let evaluation: EvaluationResult;
+    let evaluation: EvaluationResult | undefined;
     if (task.category === "custom") {
       if (params.customVerifyCommand) {
         const execRes = await sandbox.exec(params.customVerifyCommand, 25_000);
@@ -666,44 +747,28 @@ async function executeSingleAgentRun(params: {
           ],
         };
       } else {
-        const hasEdits = diffSummary.changedFiles.length > 0;
-        evaluation = {
-          passed: hasEdits,
-          score: hasEdits ? 1 : 0,
-          totalChecks: 1,
-          passedChecks: hasEdits ? 1 : 0,
-          evaluatorVersion: task.evaluatorVersion,
-          summary: hasEdits
-            ? `Agent produced ${diffSummary.changedFiles.length} modified file(s).`
-            : "No workspace files were modified.",
-          checks: [
-            {
-              id: "custom-artifacts",
-              name: "Workspace artifacts modified",
-              category: "functional",
-              passed: hasEdits,
-              durationMs: 0,
-              detail: hasEdits
-                ? `Changed: ${diffSummary.changedFiles.join(", ")}`
-                : "No file changes detected",
-            },
-          ],
-        };
+        await pushEvent({
+          kind: "eval",
+          title: "No independent evaluator configured",
+          detail: "Workspace changes are shown as artifacts, not a verified correctness score.",
+        });
       }
     } else {
-      evaluation = await runIndependentGrader(task, sandbox);
+      evaluation = await runIndependentGrader(task, sandbox, { signal: params.signal });
     }
 
-    await pushEvent({
-      kind: "eval",
-      title: evaluation.passed
-        ? `Verification PASSED (${evaluation.passedChecks}/${evaluation.totalChecks})`
-        : `Verification FAILED (${evaluation.passedChecks}/${evaluation.totalChecks})`,
-      detail: evaluation.summary,
-    });
+    if (evaluation) {
+      await pushEvent({
+        kind: "eval",
+        title: evaluation.passed
+          ? `Verification PASSED (${evaluation.passedChecks}/${evaluation.totalChecks})`
+          : `Verification FAILED (${evaluation.passedChecks}/${evaluation.totalChecks})`,
+        detail: evaluation.summary,
+      });
+    }
 
     const finalStatus =
-      result.stoppedReason === "error" ? "failed" : "completed";
+      params.signal.aborted ? "cancelled" : result.stoppedReason === "error" || evaluation?.checks.some(c => c.id === "grader-error") ? "failed" : "completed";
 
     await convex.mutation(api.experiments.updateRunState, {
       runId,
@@ -711,20 +776,20 @@ async function executeSingleAgentRun(params: {
       metrics: result.metrics,
       evaluation,
       changedFiles: diffSummary.changedFiles,
-      diffPreview: diffSummary.unifiedDiff,
+      diffPreview: scrubKey(diffSummary.unifiedDiff),
       uiSnapshotJson: finalUiSnapshot,
-      errorMessage: result.errorMessage,
+      errorMessage: result.errorMessage ? sanitizeLog(result.errorMessage) : undefined,
       completedAt: Date.now(),
     });
 
     return {
       metrics: result.metrics,
       evaluation,
-      failed: finalStatus === "failed",
+      failed: finalStatus !== "completed",
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    captureRedactedError(err, { experimentId, role });
+    const msg = sanitizeLog(err instanceof Error ? err.message : String(err));
+    captureRedactedError(params.providerKey ? new Error(msg) : err, { experimentId, role });
     await pushEvent({
       kind: "error",
       title: "Run failed",
@@ -765,13 +830,34 @@ async function executePairedRunsInBackground(params: {
   challenger: HarnessConfig;
   sandboxBackend: SandboxBackend;
   memoryMode: MemoryMode;
+  priorMemory?: PriorMemoryLanes;
+  providerKeys?: ProviderKeys;
   appOrigin?: string;
+  baselinePreviewToken?: string;
+  challengerPreviewToken?: string;
   multiVariableWarning: boolean;
   controller: AbortController;
   customVerifyCommand?: string;
   tempCustomDir?: string;
 }): Promise<void> {
   const { convex, experimentId, controller } = params;
+  let pollBusy = false;
+  let pollFailures = 0;
+  const poll = setInterval(async () => {
+    if (pollBusy || controller.signal.aborted) return;
+    pollBusy = true;
+    try {
+      const control = await convex.query(api.experiments.getWorkerControl, { experimentId, workerToken: getWorkerToken() });
+      pollFailures = 0;
+      if (control.shouldStop) controller.abort();
+    } catch {
+      // Fail closed after repeated authorization/network failure.
+      if (++pollFailures >= 3) controller.abort();
+    } finally {
+      pollBusy = false;
+    }
+  }, 1500);
+  const hardStop = setTimeout(() => controller.abort(), 265_000);
   try {
     await convex.mutation(api.experiments.updateExperimentStatus, {
       experimentId,
@@ -779,52 +865,51 @@ async function executePairedRunsInBackground(params: {
       startedAt: Date.now(),
     });
 
-    const [baseResult, chalResult] = await Promise.all([
-      executeSingleAgentRun({
+    const { baseResult, chalResult, synthesis } = await executeMastraPairedRace({
+      baseline: () => executeSingleAgentRun({
         convex,
         experimentId,
         runId: params.baselineRunId,
         role: "baseline",
         harness: params.baseline,
+        providerKey: requestKeyForProvider(params.providerKeys, params.baseline.model.provider),
         task: params.task,
         sandboxBackend: params.sandboxBackend,
         memoryMode: params.memoryMode,
+        priorMemory: params.priorMemory?.baseline,
         appOrigin: params.appOrigin,
+        previewToken: params.baselinePreviewToken,
         signal: controller.signal,
         customVerifyCommand: params.customVerifyCommand,
       }),
-      executeSingleAgentRun({
+      challenger: () => executeSingleAgentRun({
         convex,
         experimentId,
         runId: params.challengerRunId,
         role: "challenger",
         harness: params.challenger,
+        providerKey: requestKeyForProvider(params.providerKeys, params.challenger.model.provider),
         task: params.task,
         sandboxBackend: params.sandboxBackend,
         memoryMode: params.memoryMode,
+        priorMemory: params.priorMemory?.challenger,
         appOrigin: params.appOrigin,
+        previewToken: params.challengerPreviewToken,
         signal: controller.signal,
         customVerifyCommand: params.customVerifyCommand,
       }),
-    ]);
+      multiVariableWarning: params.multiVariableWarning,
+    });
 
     if (controller.signal.aborted) {
       await convex.mutation(api.experiments.updateExperimentStatus, {
         experimentId,
         status: "cancelled",
-        orchestratorNote: "Experiment cancelled by user; isolated sandboxes cleaned up.",
+        orchestratorNote: "Experiment stopped; cancellation or worker deadline reached. Sandbox cleanup attempted.",
         completedAt: Date.now(),
       });
       return;
     }
-
-    const synthesis = synthesizeExperimentComparison({
-      baselineMetrics: baseResult.metrics,
-      challengerMetrics: chalResult.metrics,
-      baselineEval: baseResult.evaluation,
-      challengerEval: chalResult.evaluation,
-      multiVariableWarning: params.multiVariableWarning,
-    });
 
     const status =
       baseResult.failed && chalResult.failed ? "failed" : "completed";
@@ -836,16 +921,18 @@ async function executePairedRunsInBackground(params: {
       completedAt: Date.now(),
     });
   } catch (err) {
-    captureRedactedError(err, { experimentId });
+    captureRedactedError(params.providerKeys ? new Error(redactRequestKeys(err instanceof Error ? err.message : String(err), params.providerKeys)) : err, { experimentId });
     await convex
       .mutation(api.experiments.updateExperimentStatus, {
         experimentId,
         status: "failed",
-        orchestratorNote: err instanceof Error ? err.message : String(err),
+        orchestratorNote: redactSensitiveText(redactRequestKeys(err instanceof Error ? err.message : String(err), params.providerKeys)).slice(0, 400),
         completedAt: Date.now(),
       })
       .catch(() => {});
   } finally {
+    clearInterval(poll);
+    clearTimeout(hardStop);
     activeControllers.delete(experimentId);
     if (params.tempCustomDir) {
       await fs.rm(params.tempCustomDir, { recursive: true, force: true }).catch(() => {});

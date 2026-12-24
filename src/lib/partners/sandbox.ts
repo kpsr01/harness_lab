@@ -40,6 +40,8 @@ export interface SandboxCreateOptions {
   sourceWorkspaceDir: string;
   previewPort?: number;
   previewCommand?: string;
+  blockOutbound?: boolean;
+  grading?: boolean;
 }
 
 export const BLOCKED_ENV_PATTERNS = [
