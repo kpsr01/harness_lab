@@ -154,13 +154,17 @@ function PreviewPane({
   const snap = useMemo(() => parseSnapshot(run?.uiSnapshotJson), [run?.uiSnapshotJson]);
   const boardJs = snap?.files?.["board.mjs"];
   const stylesCss = snap?.files?.["styles.css"];
+  const customHtml = snap?.files?.["index.html"];
 
   const srcDoc = useMemo(() => {
     if (taskSlug === "react-kanban-bugfix" && boardJs && stylesCss !== undefined) {
       return buildKanbanPreviewSrcDoc(boardJs, stylesCss);
     }
+    if (customHtml && customHtml.trim()) {
+      return customHtml;
+    }
     return null;
-  }, [taskSlug, boardJs, stylesCss]);
+  }, [taskSlug, boardJs, stylesCss, customHtml]);
 
   const checks = run?.evaluation?.checks ?? [];
 

@@ -4,22 +4,26 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "convex/react";
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
   ChevronDown,
   ChevronRight,
   Code2,
   FlaskConical,
+  GitFork,
   History,
   Layers,
   Play,
-  Radio,
+  Plus,
   RotateCcw,
   Square,
   Terminal,
+  X,
 } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { ExportModal } from "@/components/ExportModal";
-import { HarnessBuilder } from "@/components/HarnessBuilder";
 import { PartnerStackModal } from "@/components/PartnerStackModal";
 import { RunLane, type LiveEventDoc, type LiveRunDoc } from "@/components/RunLane";
 import { SideBySideUiPreview } from "@/components/SideBySideUiPreview";
@@ -27,13 +31,17 @@ import {
   computeHarnessDiff,
   createBaselineHarness,
   createDefaultChallengerHarness,
+  MODULE_LIST,
 } from "@/lib/modules/registry";
 import type {
+  CustomTaskInput,
   HarnessConfig,
   MemoryMode,
   ModelProvider,
+  ModuleId,
   PartnerReadiness,
   SandboxBackend,
+  ThinkingLevel,
 } from "@/lib/types/harness";
 
 interface ReadinessTask {
@@ -50,7 +58,49 @@ interface ReadinessTask {
   recommendedModules: string[];
 }
 
+type WizardStep = 1 | 2 | 3 | 4 | 5;
+
+const STEPS: Array<{ id: WizardStep; label: string }> = [
+  { id: 1, label: "Task" },
+  { id: 2, label: "Model" },
+  { id: 3, label: "Harness 1" },
+  { id: 4, label: "Harness 2" },
+  { id: 5, label: "Compare" },
+];
+
+const PROVIDER_MODELS: Record<
+  ModelProvider,
+  Array<{ id: string; label: string; note: string }>
+> = {
+  anthropic: [
+    { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", note: "Fast, strong coding balance" },
+    { id: "claude-opus-4-6", label: "Claude Opus 4.6", note: "Highest depth & reasoning" },
+    { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", note: "Ultra-fast low-cost baseline" },
+  ],
+  openai: [
+    { id: "gpt-5.2", label: "GPT-5.2", note: "General frontier coding model" },
+    { id: "gpt-5.2-mini", label: "GPT-5.2 Mini", note: "Fast, low-latency runs" },
+    { id: "o3-mini", label: "o3-mini", note: "Dedicated reasoning model" },
+  ],
+  google: [
+    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", note: "Long-context reasoning & coding" },
+    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", note: "High-speed experimentation" },
+  ],
+  "openai-compatible": [
+    { id: "custom-model", label: "Custom Endpoint", note: "OpenAI-compatible server" },
+  ],
+};
+
+const THINKING_LEVELS: Array<{ id: ThinkingLevel; label: string; desc: string }> = [
+  { id: "off", label: "Off", desc: "Direct responses, lowest latency" },
+  { id: "low", label: "Low", desc: "Light internal planning" },
+  { id: "medium", label: "Medium", desc: "Balanced reasoning budget" },
+  { id: "high", label: "High", desc: "Deep multi-step reasoning" },
+];
+
 export function HarnessLabApp() {
+  const [step, setStep] = useState<WizardStep>(1);
+
   const [tasks, setTasks] = useState<ReadinessTask[]>([]);
   const [partners, setPartners] = useState<PartnerReadiness[]>([]);
   const [providers, setProviders] = useState<
@@ -62,21 +112,42 @@ export function HarnessLabApp() {
     "openai-compatible": { configured: false, envVar: "OPENAI_COMPATIBLE_API_KEY" },
   });
 
+  // Step 1 state: Task + Sandbox + Memory
   const [selectedTaskSlug, setSelectedTaskSlug] = useState("react-kanban-bugfix");
+  const [customTask, setCustomTask] = useState<CustomTaskInput>({
+    title: "Build Interactive Pricing Calculator",
+    instructions:
+      "Create a self-contained interactive pricing calculator in index.html with monthly/annual billing toggle, seat slider, and instant total calculation.",
+    starterFileName: "index.html",
+    starterFileContent:
+      "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>Pricing</title></head><body><h1>Pricing Calculator</h1></body></html>",
+    verifyCommand: "",
+  });
   const [sandboxBackend, setSandboxBackend] = useState<SandboxBackend>("local-isolated");
   const [memoryMode, setMemoryMode] = useState<MemoryMode>("cold");
 
-  const [baseline, setBaseline] = useState<HarnessConfig>(() => createBaselineHarness());
-  const [challenger, setChallenger] = useState<HarnessConfig>(() =>
-    createDefaultChallengerHarness(["parallel_tools"]),
-  );
+  // Step 2-4 state: Harnesses
+  const [baseline, setBaseline] = useState<HarnessConfig>(() => ({
+    ...createBaselineHarness(),
+    name: "Harness 1 (Baseline)",
+    model: { ...createBaselineHarness().model, thinkingLevel: "off" },
+  }));
+  const [challenger, setChallenger] = useState<HarnessConfig>(() => ({
+    ...createDefaultChallengerHarness(["parallel_tools", "planning_scratchpad", "verification_loop"]),
+    name: "Harness 2 (Challenger)",
+    model: { ...createBaselineHarness().model, thinkingLevel: "off" },
+  }));
+  const [showAdvancedBudgets, setShowAdvancedBudgets] = useState(false);
 
+  // Step 5 state: Live Comparison
   const [selectedExperimentId, setSelectedExperimentId] =
     useState<Id<"experiments"> | null>(null);
   const [launching, setLaunching] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [showToolComparison, setShowToolComparison] = useState(true);
-  const [showBuilder, setShowBuilder] = useState(true);
+
+  // Modals
+  const [showHistory, setShowHistory] = useState(false);
   const [showPartners, setShowPartners] = useState(false);
   const [exportBundle, setExportBundle] = useState<{
     filename: string;
@@ -101,7 +172,7 @@ export function HarnessLabApp() {
       .catch(() => {});
   }, []);
 
-  const recentExperiments = useQuery(api.experiments.listRecentExperiments, { limit: 15 });
+  const recentExperiments = useQuery(api.experiments.listRecentExperiments, { limit: 20 });
   const activeExperimentId =
     selectedExperimentId ??
     (recentExperiments && recentExperiments.length > 0
@@ -113,9 +184,9 @@ export function HarnessLabApp() {
     activeExperimentId ? { experimentId: activeExperimentId } : "skip",
   );
 
-  const activeTask = useMemo(
-    () => tasks.find((t) => t.slug === selectedTaskSlug) ?? tasks[0],
-    [tasks, selectedTaskSlug],
+  const partnerMap = useMemo(
+    () => new Map(partners.map((p) => [p.id, p])),
+    [partners],
   );
 
   const configDiff = useMemo(
@@ -129,6 +200,46 @@ export function HarnessLabApp() {
 
   const activeProviderReady = providers[baseline.model.provider]?.configured ?? false;
 
+  const updateSharedModel = (patch: Partial<HarnessConfig["model"]>) => {
+    setBaseline((b) => ({ ...b, model: { ...b.model, ...patch } }));
+    setChallenger((c) => ({ ...c, model: { ...c.model, ...patch } }));
+  };
+
+  const updateSharedBudgets = (patch: Partial<HarnessConfig["budgets"]>) => {
+    setBaseline((b) => ({ ...b, budgets: { ...b.budgets, ...patch } }));
+    setChallenger((c) => ({ ...c, budgets: { ...c.budgets, ...patch } }));
+  };
+
+  const toggleModule = (target: "baseline" | "challenger", id: ModuleId) => {
+    const updater = (prev: HarnessConfig): HarnessConfig => {
+      const exists = prev.enabledModules.includes(id);
+      const nextModules = exists
+        ? prev.enabledModules.filter((m) => m !== id)
+        : [...prev.enabledModules, id];
+      return {
+        ...prev,
+        version: prev.version + 1,
+        toolExecutionMode: nextModules.includes("parallel_tools")
+          ? "parallel"
+          : "sequential",
+        enabledModules: nextModules,
+      };
+    };
+    if (target === "baseline") setBaseline(updater);
+    else setChallenger(updater);
+  };
+
+  const handleForkHarness1To2 = () => {
+    setChallenger({
+      ...baseline,
+      name: "Harness 2 (Challenger)",
+      slug: `challenger-v${challenger.version + 1}`,
+      version: challenger.version + 1,
+      parentSlug: baseline.slug,
+      enabledModules: [...baseline.enabledModules],
+    });
+  };
+
   const handleLaunchLive = async () => {
     setBannerError(null);
     setLaunching(true);
@@ -139,6 +250,7 @@ export function HarnessLabApp() {
         body: JSON.stringify({
           mode: "live",
           taskSlug: selectedTaskSlug,
+          ...(selectedTaskSlug === "custom" ? { customTask } : {}),
           baseline,
           challenger,
           sandboxBackend,
@@ -150,6 +262,7 @@ export function HarnessLabApp() {
         throw new Error(data.error ?? "Failed to launch experiment.");
       }
       setSelectedExperimentId(data.experimentId);
+      setStep(5);
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -171,6 +284,7 @@ export function HarnessLabApp() {
         throw new Error(data.error ?? "Failed to launch recorded replay.");
       }
       setSelectedExperimentId(data.experimentId);
+      setStep(5);
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -190,21 +304,7 @@ export function HarnessLabApp() {
       body: JSON.stringify({ harness: challenger }),
     });
     const data = await res.json();
-    if (res.ok) {
-      setExportBundle(data);
-    }
-  };
-
-  const handleForkBaseline = () => {
-    setChallenger({
-      ...baseline,
-      name: `Challenger v${challenger.version + 1}`,
-      slug: `challenger-v${challenger.version + 1}`,
-      version: challenger.version + 1,
-      parentSlug: baseline.slug,
-      enabledModules: [],
-      toolExecutionMode: "sequential",
-    });
+    if (res.ok) setExportBundle(data);
   };
 
   const displayedDiff = liveState?.experiment.changedVariables ?? configDiff;
@@ -212,352 +312,788 @@ export function HarnessLabApp() {
     ? liveState.experiment.multiVariableWarning
     : configDiff.length > 1;
 
+  const canProceedStep1 =
+    selectedTaskSlug !== "custom" ||
+    (customTask.title.trim().length > 0 && customTask.instructions.trim().length > 0);
+
   return (
-    <div className="lab-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark">
-            <FlaskConical size={17} />
-          </div>
-          <div>
-            <div className="brand-title">Harness Lab</div>
-            <div className="brand-sub">Pi Core · Convex Realtime · Controlled A/B Arena</div>
-          </div>
-          <span className="badge badge-emerald mono">
-            <Radio size={11} /> CONVEX LIVE
+    <div className="studio-shell">
+      {/* Minimal Studio Top Bar */}
+      <header className="studio-nav">
+        <button
+          type="button"
+          className="studio-brand"
+          onClick={() => setStep(1)}
+        >
+          <span className="studio-logo">
+            <FlaskConical size={14} />
           </span>
-        </div>
+          <span className="studio-wordmark">Harness Lab</span>
+        </button>
 
-        <div className="controls-row">
-          <select
-            className="select-input"
-            value={selectedTaskSlug}
-            onChange={(e) => setSelectedTaskSlug(e.target.value)}
-            aria-label="Select coding challenge"
-          >
-            {tasks.map((t) => (
-              <option key={t.slug} value={t.slug}>
-                {t.title}
-              </option>
-            ))}
-          </select>
+        <nav className="stepper" aria-label="Experiment setup steps">
+          {STEPS.map((s) => {
+            const isActive = step === s.id;
+            const isDone = step > s.id;
+            const disabled = s.id === 5 && !activeExperimentId;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                disabled={disabled}
+                className={`step-pill ${isActive ? "active" : ""} ${isDone ? "done" : ""}`}
+                onClick={() => setStep(s.id)}
+              >
+                <span className="step-num">
+                  {isDone ? <Check size={11} /> : s.id}
+                </span>
+                <span>{s.label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-          <select
-            className="select-input mono"
-            value={sandboxBackend}
-            onChange={(e) => setSandboxBackend(e.target.value as SandboxBackend)}
-            aria-label="Select sandbox backend"
-          >
-            <option value="local-isolated">sandbox: local-isolated</option>
-            <option value="daytona">sandbox: daytona</option>
-            <option value="instabox">sandbox: instabox</option>
-          </select>
-
-          <select
-            className="select-input mono"
-            value={memoryMode}
-            onChange={(e) => setMemoryMode(e.target.value as MemoryMode)}
-            aria-label="Select memory mode"
-          >
-            <option value="cold">memory: cold</option>
-            <option value="warm">memory: warm</option>
-            <option value="held_out">memory: held-out</option>
-          </select>
-
-          {isRunning ? (
-            <button type="button" className="btn btn-danger" onClick={handleCancel}>
-              <Square size={13} /> Cancel Run
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={launching}
-              onClick={handleLaunchLive}
-            >
-              <Play size={13} /> {launching ? "Starting..." : "Launch Live Race"}
-            </button>
-          )}
-
+        <div className="nav-actions">
           <button
             type="button"
-            className="btn btn-replay"
-            disabled={launching}
-            onClick={handleLaunchReplay}
-            title="Streams a clearly labeled authentic recorded experiment through live Convex subscriptions"
+            className="btn btn-ghost"
+            onClick={() => setShowHistory(true)}
           >
-            <RotateCcw size={13} /> Recorded Replay
+            <History size={14} /> History
+            {recentExperiments && recentExperiments.length > 0 && (
+              <span className="mono" style={{ opacity: 0.7 }}>
+                ({recentExperiments.length})
+              </span>
+            )}
           </button>
-
-          <button type="button" className="btn" onClick={handleExport}>
-            <Code2 size={13} /> Export
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setShowPartners(true)}
+          >
+            <Layers size={14} /> Stack
           </button>
-
-          <button type="button" className="btn" onClick={() => setShowPartners(true)}>
-            <Layers size={13} /> Partners ({partners.filter((p) => p.configured).length}/{partners.length || 10})
-          </button>
-
           <button
             type="button"
             className="btn"
-            onClick={() => setShowBuilder((v) => !v)}
+            disabled={launching}
+            onClick={handleLaunchReplay}
+            title="Watch a clearly labeled recorded experiment stream live via Convex"
           >
-            {showBuilder ? "Hide Builder" : "Show Builder"}
+            <RotateCcw size={13} /> Demo Replay
           </button>
         </div>
       </header>
 
-      {/* Experiment Integrity & Config Diff Strip */}
-      <div className="diff-strip">
-        <div className="diff-chips">
-          <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>
-            CONFIG DIFF:
-          </span>
-          {displayedDiff.length === 0 ? (
-            <span className="badge">Identical control run (0 changes)</span>
-          ) : (
-            displayedDiff.map((item) => (
-              <span key={item.field} className="diff-chip mono">
-                <strong>{item.field}:</strong>{" "}
-                <span style={{ color: "var(--text-muted)" }}>{item.baselineValue}</span>
-                <span>→</span>
-                <span style={{ color: "var(--accent-cyan)" }}>{item.challengerValue}</span>
-              </span>
-            ))
-          )}
-          {multiVarWarning ? (
-            <span className="badge badge-amber">
-              <AlertTriangle size={11} /> Multi-variable ({displayedDiff.length} diffs)
-            </span>
-          ) : displayedDiff.length === 1 ? (
-            <span className="badge badge-emerald">Controlled single-variable A/B</span>
-          ) : null}
-          {liveState?.experiment.runMode === "replay" && (
-            <span className="badge badge-amber">RECORDED REPLAY BACKUP</span>
-          )}
-        </div>
-
-        <div className="diff-chips mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-          {activeTask && (
-            <>
-              <span>snapshot:{activeTask.snapshotHash}</span>
-              <span>·</span>
-              <span>grader:{activeTask.evaluatorVersion}</span>
-            </>
-          )}
-        </div>
-      </div>
-
-      <main className="main-workspace">
-        {!activeProviderReady && (
-          <div
-            className="panel-card"
-            style={{
-              borderColor: "rgba(245, 158, 11, 0.4)",
-              background: "rgba(245, 158, 11, 0.06)",
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              padding: "10px 14px",
-            }}
-          >
-            <div style={{ fontSize: 12.5 }}>
-              <strong style={{ color: "#fbbf24" }}>Live LLM key not configured for {baseline.model.provider}:</strong>{" "}
-              Set <code className="mono">{providers[baseline.model.provider]?.envVar}</code> in{" "}
-              <code className="mono">.env.local</code> for live Pi runs, or click{" "}
-              <strong>Recorded Replay</strong> to watch a clearly labeled authentic experiment stream live via Convex.
-            </div>
-          </div>
-        )}
-
-        {bannerError && (
-          <div
-            className="panel-card"
-            style={{
-              borderColor: "rgba(244, 63, 94, 0.5)",
-              background: "rgba(244, 63, 94, 0.08)",
-              padding: "10px 14px",
-              fontSize: 12.5,
-              color: "#fda4af",
-            }}
-          >
-            <strong>Error:</strong> {bannerError}
-          </div>
-        )}
-
-        {liveState?.experiment.orchestratorNote && (
-          <div
-            className="panel-card"
-            style={{
-              padding: "10px 14px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              fontSize: 12.5,
-            }}
-          >
-            <div>
-              <span className="badge badge-cyan" style={{ marginRight: 8 }}>
-                MASTRA ORCHESTRATOR
-              </span>
-              <span>{liveState.experiment.orchestratorNote}</span>
-            </div>
-            <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-              status: {liveState.experiment.status}
-            </span>
-          </div>
-        )}
-
-        {/* TOP EXPANDABLE SECTION: Live Tool Calls, Metrics & Event Stream Comparison */}
-        <section className="panel-card" style={{ padding: 14 }}>
-          <button
-            type="button"
-            onClick={() => setShowToolComparison((v) => !v)}
-            style={{
-              width: "100%",
-              background: "transparent",
-              border: "none",
-              color: "var(--text-primary)",
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              cursor: "pointer",
-              padding: 0,
-              textAlign: "left",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {showToolComparison ? (
-                <ChevronDown size={16} color="var(--accent-cyan)" />
-              ) : (
-                <ChevronRight size={16} color="var(--accent-cyan)" />
-              )}
-              <Terminal size={15} color="var(--accent-cyan)" />
-              <h2 style={{ margin: 0, fontSize: 15 }}>
-                Tool Calls &amp; Live Trace Comparison
-              </h2>
-              <span className="badge mono">
-                {showToolComparison ? "Expanded" : "Collapsed"}
-              </span>
-            </div>
-
-            <div className="diff-chips mono" style={{ fontSize: 11.5 }}>
-              <span className="badge">
-                Base: {liveState?.baselineRun?.metrics.toolCalls ?? 0} tools ·{" "}
-                {liveState?.baselineRun?.metrics.estimatedCostUsd != null
-                  ? `$${liveState.baselineRun.metrics.estimatedCostUsd.toFixed(4)}`
-                  : "N/A"}
-              </span>
-              <span className="badge badge-cyan">
-                Chal: {liveState?.challengerRun?.metrics.toolCalls ?? 0} tools ·{" "}
-                {liveState?.challengerRun?.metrics.estimatedCostUsd != null
-                  ? `$${liveState.challengerRun.metrics.estimatedCostUsd.toFixed(4)}`
-                  : "N/A"}
-              </span>
-            </div>
-          </button>
-
-          {showToolComparison && (
-            <div className="arena-grid" style={{ marginTop: 12 }}>
-              <RunLane
-                role="baseline"
-                run={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
-                events={(liveState?.baselineEvents as LiveEventDoc[]) ?? []}
-                placeholderTitle={`${baseline.name} v${baseline.version}`}
-                placeholderModules={baseline.enabledModules}
-              />
-              <RunLane
-                role="challenger"
-                run={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
-                events={(liveState?.challengerEvents as LiveEventDoc[]) ?? []}
-                placeholderTitle={`${challenger.name} v${challenger.version}`}
-                placeholderModules={challenger.enabledModules}
-              />
-            </div>
-          )}
-        </section>
-
-        {/* SIDE-BY-SIDE LIVE UI COMPARISON */}
-        <SideBySideUiPreview
-          taskSlug={liveState?.experiment.taskSlug ?? selectedTaskSlug}
-          baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
-          challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
-        />
-
-        {/* Visual Harness Builder */}
-        {showBuilder && (
-          <HarnessBuilder
-            baseline={baseline}
-            challenger={challenger}
-            partners={partners}
-            onChangeBaseline={setBaseline}
-            onChangeChallenger={setChallenger}
-            onForkBaseline={handleForkBaseline}
-          />
-        )}
-
-        {/* Experiment History (Live Convex Query) */}
-        <section className="panel-card">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <History size={15} color="var(--accent-cyan)" />
-            <h2 style={{ margin: 0, fontSize: 14.5 }}>Experiment History (Convex)</h2>
-            <span className="badge mono">{recentExperiments?.length ?? 0} runs</span>
-          </div>
-          {!recentExperiments || recentExperiments.length === 0 ? (
-            <p style={{ margin: "10px 0 0", fontSize: 12.5, color: "var(--text-muted)" }}>
-              No experiments recorded yet. Launch a live race or run the recorded replay above.
+      {/* STEP 1: SELECT TASK (SEEDED OR CUSTOM) */}
+      {step === 1 && (
+        <main className="wizard-stage">
+          <div className="wizard-head">
+            <div className="wizard-eyebrow">Step 1 of 4 · Task</div>
+            <h1 className="wizard-title">Choose a coding challenge</h1>
+            <p className="wizard-desc">
+              Run both harnesses on identical starting snapshots in isolated sandboxes, or define your own custom coding task.
             </p>
-          ) : (
-            <div className="history-list">
-              {recentExperiments.map((exp) => {
-                const selected = exp._id === activeExperimentId;
-                const bScore = exp.baselineRun?.evaluation
-                  ? `${exp.baselineRun.evaluation.passedChecks}/${exp.baselineRun.evaluation.totalChecks}`
-                  : "—";
-                const cScore = exp.challengerRun?.evaluation
-                  ? `${exp.challengerRun.evaluation.passedChecks}/${exp.challengerRun.evaluation.totalChecks}`
-                  : "—";
-                return (
-                  <button
-                    key={exp._id}
-                    type="button"
-                    className={`history-item ${selected ? "selected" : ""}`}
-                    onClick={() => setSelectedExperimentId(exp._id)}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                      }}
-                    >
-                      <strong style={{ fontSize: 12.5 }}>{exp.title}</strong>
-                      <span className="badge mono">{exp.status}</span>
-                    </div>
-                    <div
-                      className="mono"
-                      style={{
-                        fontSize: 11,
-                        color: "var(--text-secondary)",
-                        marginTop: 6,
-                      }}
-                    >
-                      Baseline: {bScore} · Challenger: {cScore} · {exp.sandboxBackend}
-                      {exp.runMode === "replay" ? " · REPLAY" : ""}
-                    </div>
-                  </button>
-                );
-              })}
+          </div>
+
+          <div className="choice-grid">
+            {tasks.map((task) => {
+              const selected = selectedTaskSlug === task.slug;
+              return (
+                <button
+                  key={task.slug}
+                  type="button"
+                  className={`choice-card ${selected ? "selected" : ""}`}
+                  onClick={() => setSelectedTaskSlug(task.slug)}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, width: "100%" }}>
+                    <span className="choice-title">{task.title}</span>
+                    <span className="badge mono">{task.difficulty}</span>
+                  </div>
+                  <p className="choice-body" style={{ margin: 0 }}>
+                    {task.description}
+                  </p>
+                  <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
+                    grader: {task.evaluatorVersion} · snapshot: {task.snapshotHash}
+                  </div>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              className={`choice-card ${selectedTaskSlug === "custom" ? "selected" : ""}`}
+              onClick={() => setSelectedTaskSlug("custom")}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, width: "100%" }}>
+                <span className="choice-title" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <Plus size={15} /> Custom Task
+                </span>
+                <span className="badge mono">custom</span>
+              </div>
+              <p className="choice-body" style={{ margin: 0 }}>
+                Write your own coding prompt, optional starter file (e.g. <code className="mono">index.html</code> for live side-by-side UI preview), and verification command.
+              </p>
+            </button>
+          </div>
+
+          {selectedTaskSlug === "custom" && (
+            <div
+              className="panel-card"
+              style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 14 }}
+            >
+              <div className="field-group">
+                <label className="field-label" htmlFor="custom-title">
+                  Task Title
+                </label>
+                <input
+                  id="custom-title"
+                  className="text-input"
+                  value={customTask.title}
+                  onChange={(e) =>
+                    setCustomTask((prev) => ({ ...prev, title: e.target.value }))
+                  }
+                  placeholder="e.g. Build Interactive Pricing Calculator"
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="custom-instructions">
+                  Task Instructions
+                </label>
+                <textarea
+                  id="custom-instructions"
+                  className="textarea-input"
+                  value={customTask.instructions}
+                  onChange={(e) =>
+                    setCustomTask((prev) => ({ ...prev, instructions: e.target.value }))
+                  }
+                  placeholder="Describe exactly what both agents should build or fix..."
+                />
+              </div>
+
+              <div className="choice-grid">
+                <div className="field-group">
+                  <label className="field-label" htmlFor="custom-file">
+                    Starter File Name (optional — use index.html for live UI preview)
+                  </label>
+                  <input
+                    id="custom-file"
+                    className="text-input mono"
+                    value={customTask.starterFileName ?? ""}
+                    onChange={(e) =>
+                      setCustomTask((prev) => ({
+                        ...prev,
+                        starterFileName: e.target.value,
+                      }))
+                    }
+                    placeholder="index.html"
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="custom-verify">
+                    Verification Command (optional)
+                  </label>
+                  <input
+                    id="custom-verify"
+                    className="text-input mono"
+                    value={customTask.verifyCommand ?? ""}
+                    onChange={(e) =>
+                      setCustomTask((prev) => ({
+                        ...prev,
+                        verifyCommand: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. node test.mjs"
+                  />
+                </div>
+              </div>
+
+              {customTask.starterFileName?.trim() && (
+                <div className="field-group">
+                  <label className="field-label" htmlFor="custom-content">
+                    Starter File Contents
+                  </label>
+                  <textarea
+                    id="custom-content"
+                    className="textarea-input mono"
+                    style={{ minHeight: 84, fontSize: 12 }}
+                    value={customTask.starterFileContent ?? ""}
+                    onChange={(e) =>
+                      setCustomTask((prev) => ({
+                        ...prev,
+                        starterFileContent: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+              )}
             </div>
           )}
-        </section>
-      </main>
+
+          {/* Subtle Sandbox & Memory Row */}
+          <div
+            style={{
+              marginTop: 20,
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 16,
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "14px 16px",
+              borderRadius: "var(--radius-md)",
+              background: "var(--bg-surface)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span className="field-label">Sandbox</span>
+              <div className="segmented">
+                {(["daytona", "local-isolated", "instabox"] as SandboxBackend[]).map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    className={`segmented-btn mono ${sandboxBackend === b ? "active" : ""}`}
+                    onClick={() => setSandboxBackend(b)}
+                  >
+                    {b}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span className="field-label">Memory</span>
+              <div className="segmented">
+                {(["cold", "warm", "held_out"] as MemoryMode[]).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`segmented-btn mono ${memoryMode === m ? "active" : ""}`}
+                    onClick={() => setMemoryMode(m)}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="wizard-footer">
+            <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+              Both agents receive identical starting snapshots and budgets.
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
+              disabled={!canProceedStep1}
+              onClick={() => setStep(2)}
+            >
+              Continue to Model <ArrowRight size={15} />
+            </button>
+          </div>
+        </main>
+      )}
+
+      {/* STEP 2: MODEL & REASONING */}
+      {step === 2 && (
+        <main className="wizard-stage">
+          <div className="wizard-head">
+            <div className="wizard-eyebrow">Step 2 of 4 · Model &amp; Reasoning</div>
+            <h1 className="wizard-title">Select model and reasoning effort</h1>
+            <p className="wizard-desc">
+              Both harnesses share the exact same model and reasoning level by default so you isolate the impact of harness design.
+            </p>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+            <div className="field-group">
+              <span className="field-label">Provider</span>
+              <div className="segmented" style={{ alignSelf: "flex-start" }}>
+                {(["anthropic", "openai", "google"] as ModelProvider[]).map((p) => {
+                  const ready = providers[p]?.configured;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      className={`segmented-btn ${baseline.model.provider === p ? "active" : ""}`}
+                      onClick={() =>
+                        updateSharedModel({
+                          provider: p,
+                          modelId: PROVIDER_MODELS[p][0].id,
+                        })
+                      }
+                      style={{ display: "inline-flex", alignItems: "center", gap: 7 }}
+                    >
+                      <span className={`status-dot ${ready ? "ready" : "warn"}`} />
+                      <span style={{ textTransform: "capitalize" }}>{p}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {!activeProviderReady && (
+                <span style={{ fontSize: 12, color: "#fbbf24", marginTop: 4 }}>
+                  <code className="mono">{providers[baseline.model.provider]?.envVar}</code> is not configured on the server yet. You can still configure and use Demo Replay, or select a ready provider.
+                </span>
+              )}
+            </div>
+
+            <div className="field-group">
+              <span className="field-label">Model</span>
+              <div className="choice-grid">
+                {PROVIDER_MODELS[baseline.model.provider].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`choice-card ${baseline.model.modelId === m.id ? "selected" : ""}`}
+                    onClick={() => updateSharedModel({ modelId: m.id })}
+                  >
+                    <span className="choice-title">{m.label}</span>
+                    <span className="choice-body">{m.note}</span>
+                    <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                      {m.id}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="field-group">
+              <span className="field-label">Reasoning Effort (Pi Core Thinking Level)</span>
+              <div className="choice-grid" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
+                {THINKING_LEVELS.map((lvl) => {
+                  const active = (baseline.model.thinkingLevel ?? "off") === lvl.id;
+                  return (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      className={`choice-card ${active ? "selected" : ""}`}
+                      style={{ padding: 14 }}
+                      onClick={() => updateSharedModel({ thinkingLevel: lvl.id })}
+                    >
+                      <span className="choice-title">{lvl.label}</span>
+                      <span className="choice-body" style={{ fontSize: 11.5 }}>
+                        {lvl.desc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ paddingLeft: 0 }}
+                onClick={() => setShowAdvancedBudgets((v) => !v)}
+              >
+                {showAdvancedBudgets ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                Execution Budgets ({baseline.budgets.maxTurns} turns · {baseline.budgets.maxToolCalls} tool calls · {Math.round(baseline.budgets.timeoutMs / 1000)}s)
+              </button>
+              {showAdvancedBudgets && (
+                <div
+                  className="panel-card"
+                  style={{ marginTop: 10, display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}
+                >
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="max-turns">Max Turns</label>
+                    <input
+                      id="max-turns"
+                      type="number"
+                      min={4}
+                      max={40}
+                      className="text-input mono"
+                      value={baseline.budgets.maxTurns}
+                      onChange={(e) => updateSharedBudgets({ maxTurns: Number(e.target.value) || 12 })}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="max-tools">Max Tool Calls</label>
+                    <input
+                      id="max-tools"
+                      type="number"
+                      min={6}
+                      max={80}
+                      className="text-input mono"
+                      value={baseline.budgets.maxToolCalls}
+                      onChange={(e) => updateSharedBudgets({ maxToolCalls: Number(e.target.value) || 25 })}
+                    />
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="timeout-sec">Timeout (seconds)</label>
+                    <input
+                      id="timeout-sec"
+                      type="number"
+                      min={30}
+                      max={280}
+                      className="text-input mono"
+                      value={Math.round(baseline.budgets.timeoutMs / 1000)}
+                      onChange={(e) => updateSharedBudgets({ timeoutMs: (Number(e.target.value) || 180) * 1000 })}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="wizard-footer">
+            <button type="button" className="btn btn-lg" onClick={() => setStep(1)}>
+              <ArrowLeft size={15} /> Back
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
+              onClick={() => setStep(3)}
+            >
+              Configure Harness 1 <ArrowRight size={15} />
+            </button>
+          </div>
+        </main>
+      )}
+
+      {/* STEP 3: HARNESS 1 (BASELINE) TOOLS */}
+      {step === 3 && (
+        <main className="wizard-stage">
+          <div className="wizard-head">
+            <div className="wizard-eyebrow">Step 3 of 4 · Harness 1 (Baseline)</div>
+            <h1 className="wizard-title">Configure Harness 1 tools</h1>
+            <p className="wizard-desc">
+              Starts as the pure Pi core baseline: <code className="mono">read</code>, <code className="mono">write</code>, <code className="mono">edit</code>, and <code className="mono">bash</code> with sequential execution. Leave all modules off for a clean control baseline, or toggle tools below.
+            </p>
+          </div>
+
+          <div className="module-list">
+            {MODULE_LIST.map((mod) => {
+              const enabled = baseline.enabledModules.includes(mod.id);
+              const partner = mod.partnerId ? partnerMap.get(mod.partnerId) : undefined;
+              const needsKey = partner && !partner.configured && partner.requiredEnvVars.length > 0;
+              return (
+                <button
+                  key={mod.id}
+                  type="button"
+                  className={`module-row ${enabled ? "enabled" : ""}`}
+                  onClick={() => toggleModule("baseline", mod.id)}
+                >
+                  <div>
+                    <div className="choice-title" style={{ fontSize: 13.5 }}>{mod.name}</div>
+                    <div className="choice-body" style={{ fontSize: 12, marginTop: 4 }}>
+                      {mod.effectSummary}
+                    </div>
+                    {mod.partnerId && (
+                      <div style={{ marginTop: 8 }}>
+                        <span className={needsKey ? "badge badge-amber" : "badge badge-emerald"}>
+                          {partner?.name ?? mod.partnerId} · {needsKey ? "key unset" : "ready"}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <span className="switch-track" aria-hidden="true">
+                    <span className="switch-thumb" />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="wizard-footer">
+            <button type="button" className="btn btn-lg" onClick={() => setStep(2)}>
+              <ArrowLeft size={15} /> Back
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
+              onClick={() => setStep(4)}
+            >
+              Configure Harness 2 <ArrowRight size={15} />
+            </button>
+          </div>
+        </main>
+      )}
+
+      {/* STEP 4: HARNESS 2 (CHALLENGER) TOOLS & RUN */}
+      {step === 4 && (
+        <main className="wizard-stage">
+          <div className="wizard-head" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 12 }}>
+            <div>
+              <div className="wizard-eyebrow">Step 4 of 4 · Harness 2 (Challenger)</div>
+              <h1 className="wizard-title">Configure Harness 2 &amp; launch</h1>
+              <p className="wizard-desc">
+                Add or remove modules on Harness 2. Everything else stays constant so you can measure the real effect of each change.
+              </p>
+            </div>
+            <button type="button" className="btn" onClick={handleForkHarness1To2}>
+              <GitFork size={13} /> Copy from Harness 1
+            </button>
+          </div>
+
+          {/* Exact Delta Preview */}
+          <div
+            className="panel-card"
+            style={{ marginBottom: 16, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}
+          >
+            <div className="diff-chips">
+              <span className="field-label" style={{ marginRight: 4 }}>DELTA:</span>
+              {configDiff.length === 0 ? (
+                <span className="badge">Identical control run (0 differences)</span>
+              ) : (
+                configDiff.map((item) => (
+                  <span key={item.field} className="diff-chip mono">
+                    <strong>{item.field}:</strong> {item.baselineValue} → {item.challengerValue}
+                  </span>
+                ))
+              )}
+            </div>
+            {configDiff.length > 1 ? (
+              <span className="badge badge-amber">
+                <AlertTriangle size={11} /> Multi-variable ({configDiff.length})
+              </span>
+            ) : configDiff.length === 1 ? (
+              <span className="badge badge-emerald">Controlled single-variable A/B</span>
+            ) : null}
+          </div>
+
+          {bannerError && (
+            <div
+              className="panel-card"
+              style={{ marginBottom: 16, borderColor: "rgba(239,68,68,0.45)", color: "#fca5a5", fontSize: 13 }}
+            >
+              {bannerError}
+            </div>
+          )}
+
+          <div className="module-list">
+            {MODULE_LIST.map((mod) => {
+              const enabled = challenger.enabledModules.includes(mod.id);
+              const partner = mod.partnerId ? partnerMap.get(mod.partnerId) : undefined;
+              const needsKey = partner && !partner.configured && partner.requiredEnvVars.length > 0;
+              return (
+                <button
+                  key={mod.id}
+                  type="button"
+                  className={`module-row ${enabled ? "enabled" : ""}`}
+                  onClick={() => toggleModule("challenger", mod.id)}
+                >
+                  <div>
+                    <div className="choice-title" style={{ fontSize: 13.5 }}>{mod.name}</div>
+                    <div className="choice-body" style={{ fontSize: 12, marginTop: 4 }}>
+                      {mod.effectSummary}
+                    </div>
+                    {mod.partnerId && (
+                      <div style={{ marginTop: 8 }}>
+                        <span className={needsKey ? "badge badge-amber" : "badge badge-emerald"}>
+                          {partner?.name ?? mod.partnerId} · {needsKey ? "key unset" : "ready"}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <span className="switch-track" aria-hidden="true">
+                    <span className="switch-thumb" />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="wizard-footer">
+            <button type="button" className="btn btn-lg" onClick={() => setStep(3)}>
+              <ArrowLeft size={15} /> Back
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
+              disabled={launching}
+              onClick={handleLaunchLive}
+            >
+              <Play size={14} /> {launching ? "Provisioning Sandboxes..." : "Run Comparison"}
+            </button>
+          </div>
+        </main>
+      )}
+
+      {/* STEP 5: PURE COMPARISON SCREEN ONLY */}
+      {step === 5 && (
+        <main className="compare-stage">
+          <div className="compare-header">
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700, letterSpacing: "-0.02em" }}>
+                  {liveState?.experiment.title ?? "Live Comparison"}
+                </h1>
+                {liveState?.experiment.runMode === "replay" && (
+                  <span className="badge badge-amber">RECORDED REPLAY</span>
+                )}
+                {multiVarWarning && (
+                  <span className="badge badge-amber">
+                    <AlertTriangle size={11} /> Multi-variable
+                  </span>
+                )}
+              </div>
+              <div className="diff-chips" style={{ marginTop: 8 }}>
+                {displayedDiff.map((item) => (
+                  <span key={item.field} className="diff-chip mono">
+                    <strong>{item.field}:</strong> {item.baselineValue} → {item.challengerValue}
+                  </span>
+                ))}
+                {liveState?.experiment.orchestratorNote && (
+                  <span style={{ fontSize: 12, color: "var(--text-secondary)", marginLeft: 4 }}>
+                    {liveState.experiment.orchestratorNote}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {isRunning && (
+                <button type="button" className="btn btn-danger" onClick={handleCancel}>
+                  <Square size={12} /> Cancel
+                </button>
+              )}
+              <button type="button" className="btn" onClick={handleExport}>
+                <Code2 size={13} /> Export Harness
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setStep(1)}
+              >
+                <Plus size={13} /> New Comparison
+              </button>
+            </div>
+          </div>
+
+          {/* TOP EXPANDABLE TOGGLE: Tool Calls & Live Trace Comparison */}
+          <section className="panel-card" style={{ padding: 14 }}>
+            <button
+              type="button"
+              onClick={() => setShowToolComparison((v) => !v)}
+              style={{
+                width: "100%",
+                background: "transparent",
+                border: "none",
+                color: "var(--text-primary)",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                cursor: "pointer",
+                padding: 0,
+                textAlign: "left",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {showToolComparison ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                <Terminal size={15} />
+                <span style={{ fontSize: 14, fontWeight: 600 }}>
+                  Tool Calls &amp; Live Trace Comparison
+                </span>
+                <span className="badge mono">
+                  {showToolComparison ? "Hide" : "Expand"}
+                </span>
+              </div>
+
+              <div className="diff-chips mono" style={{ fontSize: 11.5 }}>
+                <span className="badge">
+                  H1: {liveState?.baselineRun?.metrics.toolCalls ?? 0} tools ·{" "}
+                  {liveState?.baselineRun?.metrics.estimatedCostUsd != null
+                    ? `$${liveState.baselineRun.metrics.estimatedCostUsd.toFixed(4)}`
+                    : "N/A"}
+                </span>
+                <span className="badge badge-cyan">
+                  H2: {liveState?.challengerRun?.metrics.toolCalls ?? 0} tools ·{" "}
+                  {liveState?.challengerRun?.metrics.estimatedCostUsd != null
+                    ? `$${liveState.challengerRun.metrics.estimatedCostUsd.toFixed(4)}`
+                    : "N/A"}
+                </span>
+              </div>
+            </button>
+
+            {showToolComparison && (
+              <div className="arena-grid" style={{ marginTop: 14 }}>
+                <RunLane
+                  role="baseline"
+                  run={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
+                  events={(liveState?.baselineEvents as LiveEventDoc[]) ?? []}
+                  placeholderTitle={baseline.name}
+                  placeholderModules={baseline.enabledModules}
+                />
+                <RunLane
+                  role="challenger"
+                  run={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
+                  events={(liveState?.challengerEvents as LiveEventDoc[]) ?? []}
+                  placeholderTitle={challenger.name}
+                  placeholderModules={challenger.enabledModules}
+                />
+              </div>
+            )}
+          </section>
+
+          {/* SIDE-BY-SIDE LIVE UI COMPARISON */}
+          <SideBySideUiPreview
+            taskSlug={liveState?.experiment.taskSlug ?? selectedTaskSlug}
+            baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
+            challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
+          />
+        </main>
+      )}
+
+      {/* History Modal */}
+      {showHistory && (
+        <div className="modal-backdrop" onClick={() => setShowHistory(false)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16 }}>Experiment History</h3>
+                <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Select any past Convex-recorded experiment to inspect its side-by-side comparison.
+                </p>
+              </div>
+              <button type="button" className="btn" onClick={() => setShowHistory(false)}>
+                <X size={14} /> Close
+              </button>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {!recentExperiments || recentExperiments.length === 0 ? (
+                <div style={{ padding: 24, textAlign: "center", color: "var(--text-muted)", fontSize: 13 }}>
+                  No experiments recorded yet.
+                </div>
+              ) : (
+                recentExperiments.map((exp) => {
+                  const bScore = exp.baselineRun?.evaluation
+                    ? `${exp.baselineRun.evaluation.passedChecks}/${exp.baselineRun.evaluation.totalChecks}`
+                    : "—";
+                  const cScore = exp.challengerRun?.evaluation
+                    ? `${exp.challengerRun.evaluation.passedChecks}/${exp.challengerRun.evaluation.totalChecks}`
+                    : "—";
+                  return (
+                    <button
+                      key={exp._id}
+                      type="button"
+                      className={`choice-card ${exp._id === activeExperimentId ? "selected" : ""}`}
+                      style={{ padding: 14 }}
+                      onClick={() => {
+                        setSelectedExperimentId(exp._id);
+                        setShowHistory(false);
+                        setStep(5);
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, width: "100%" }}>
+                        <span className="choice-title" style={{ fontSize: 13.5 }}>{exp.title}</span>
+                        <span className="badge mono">{exp.status}</span>
+                      </div>
+                      <div className="mono" style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>
+                        H1: {bScore} · H2: {cScore} · {exp.sandboxBackend}
+                        {exp.runMode === "replay" ? " · REPLAY" : ""}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {exportBundle && (
         <ExportModal

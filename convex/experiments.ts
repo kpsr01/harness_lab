@@ -11,6 +11,15 @@ const modelConfigArg = v.object({
   modelId: v.string(),
   temperature: v.number(),
   maxTokens: v.number(),
+  thinkingLevel: v.optional(
+    v.union(
+      v.literal("off"),
+      v.literal("minimal"),
+      v.literal("low"),
+      v.literal("medium"),
+      v.literal("high"),
+    ),
+  ),
   baseUrl: v.optional(v.string()),
 });
 

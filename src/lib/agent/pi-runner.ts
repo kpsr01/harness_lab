@@ -693,6 +693,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     initialState: {
       systemPrompt: buildEffectiveSystemPrompt(options.harness),
       model,
+      thinkingLevel: options.harness.model.thinkingLevel ?? "off",
       tools,
     },
     streamFn,

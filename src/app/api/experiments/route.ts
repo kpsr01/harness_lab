@@ -17,6 +17,13 @@ export async function POST(request: Request) {
       mode?: "live" | "replay";
       title?: string;
       taskSlug?: string;
+      customTask?: {
+        title: string;
+        instructions: string;
+        starterFileName?: string;
+        starterFileContent?: string;
+        verifyCommand?: string;
+      };
       baseline?: HarnessConfig;
       challenger?: HarnessConfig;
       sandboxBackend?: SandboxBackend;
@@ -44,6 +51,7 @@ export async function POST(request: Request) {
     const created = await launchLiveExperiment({
       title: body.title,
       taskSlug: body.taskSlug,
+      customTask: body.customTask,
       baseline: body.baseline,
       challenger: body.challenger,
       sandboxBackend: body.sandboxBackend ?? "local-isolated",

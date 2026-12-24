@@ -1,3 +1,7 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -15,11 +19,13 @@ import {
 import type { SandboxSession } from "@/lib/partners/sandbox";
 import { captureRedactedError } from "@/lib/partners/sentry";
 import type {
+  CustomTaskInput,
   EvaluationResult,
   HarnessConfig,
   MemoryMode,
   RunMetrics,
   SandboxBackend,
+  TaskManifest,
 } from "@/lib/types/harness";
 
 import {
@@ -79,10 +85,73 @@ async function createSandbox(
 export interface LaunchExperimentInput {
   title?: string;
   taskSlug: string;
+  customTask?: CustomTaskInput;
   baseline: HarnessConfig;
   challenger: HarnessConfig;
   sandboxBackend: SandboxBackend;
   memoryMode: MemoryMode;
+}
+
+async function materializeCustomTask(customTask: CustomTaskInput): Promise<{
+  task: TaskManifest;
+  tempWorkspaceDir: string;
+  verifyCommand?: string;
+}> {
+  const title = customTask.title.trim() || "Custom Coding Task";
+  const instructions = customTask.instructions.trim();
+  if (!instructions) {
+    throw new Error("Custom task instructions are required.");
+  }
+
+  const tempWorkspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "harness-custom-"));
+  await fs.writeFile(
+    path.join(tempWorkspaceDir, "package.json"),
+    JSON.stringify({ name: "custom-harness-task", version: "1.0.0", type: "module" }, null, 2),
+    "utf8",
+  );
+  await fs.writeFile(
+    path.join(tempWorkspaceDir, "TASK.md"),
+    `# ${title}\n\n${instructions}\n`,
+    "utf8",
+  );
+
+  if (customTask.starterFileName?.trim()) {
+    const cleanName = customTask.starterFileName.trim().replace(/^\/+/, "");
+    const target = path.resolve(tempWorkspaceDir, cleanName);
+    if (target.startsWith(tempWorkspaceDir)) {
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, customTask.starterFileContent ?? "", "utf8");
+    }
+  }
+
+  const hash = crypto
+    .createHash("sha256")
+    .update(`${title}\n${instructions}\n${customTask.starterFileName ?? ""}\n${customTask.starterFileContent ?? ""}`)
+    .digest("hex")
+    .slice(0, 12);
+
+  const task: TaskManifest = {
+    slug: `custom-${hash}`,
+    title,
+    category: "custom",
+    difficulty: "intermediate",
+    description: instructions.slice(0, 180),
+    instructions,
+    workspaceDir: tempWorkspaceDir,
+    graderDir: "",
+    baseCommit: "custom-snapshot",
+    snapshotHash: hash,
+    evaluatorVersion: customTask.verifyCommand?.trim()
+      ? "custom-command@1.0.0"
+      : "custom-workspace@1.0.0",
+    recommendedModules: ["parallel_tools", "planning_scratchpad", "verification_loop"],
+  };
+
+  return {
+    task,
+    tempWorkspaceDir,
+    verifyCommand: customTask.verifyCommand?.trim() || undefined,
+  };
 }
 
 export async function launchLiveExperiment(input: LaunchExperimentInput): Promise<{
@@ -97,9 +166,21 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     );
   }
 
-  const task = getTaskBySlug(input.taskSlug);
-  if (!task) {
-    throw new Error(`Unknown task slug: ${input.taskSlug}`);
+  let task: TaskManifest;
+  let tempCustomDir: string | undefined;
+  let customVerifyCommand: string | undefined;
+
+  if (input.taskSlug === "custom" && input.customTask) {
+    const materialized = await materializeCustomTask(input.customTask);
+    task = materialized.task;
+    tempCustomDir = materialized.tempWorkspaceDir;
+    customVerifyCommand = materialized.verifyCommand;
+  } else {
+    const seeded = getTaskBySlug(input.taskSlug);
+    if (!seeded) {
+      throw new Error(`Unknown task slug: ${input.taskSlug}`);
+    }
+    task = seeded;
   }
 
   const convex = getConvexClient();
@@ -199,6 +280,8 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     sandboxBackend: input.sandboxBackend,
     multiVariableWarning: preflight.multiVariableWarning,
     controller,
+    customVerifyCommand,
+    tempCustomDir,
   });
 
   return { ...created, runPromise };
@@ -210,14 +293,12 @@ async function executeSingleAgentRun(params: {
   runId: Id<"runs">;
   role: "baseline" | "challenger";
   harness: HarnessConfig;
-  taskSlug: string;
-  taskInstructions: string;
-  sourceWorkspaceDir: string;
+  task: TaskManifest;
   sandboxBackend: SandboxBackend;
   signal: AbortSignal;
+  customVerifyCommand?: string;
 }): Promise<{ metrics: RunMetrics; evaluation?: EvaluationResult; failed: boolean }> {
-  const { convex, experimentId, runId, role, harness } = params;
-  const task = getTaskBySlug(params.taskSlug)!;
+  const { convex, experimentId, runId, role, harness, task } = params;
   const startedAt = Date.now();
   let seq = 0;
   let sandbox: SandboxSession | null = null;
@@ -260,25 +341,37 @@ async function executeSingleAgentRun(params: {
       params.sandboxBackend,
       experimentId,
       role,
-      params.sourceWorkspaceDir,
+      task.workspaceDir,
     );
 
     const captureUiSnapshot = async (): Promise<string | undefined> => {
       if (!sandbox) return undefined;
-      if (params.taskSlug !== "react-kanban-bugfix") return undefined;
       try {
-        const [boardJs, stylesCss] = await Promise.all([
-          sandbox.readFile("board.mjs").catch(() => ""),
-          sandbox.readFile("styles.css").catch(() => ""),
-        ]);
-        return JSON.stringify({
-          taskSlug: params.taskSlug,
-          updatedAt: Date.now(),
-          files: { "board.mjs": boardJs, "styles.css": stylesCss },
-        });
+        if (task.slug === "react-kanban-bugfix") {
+          const [boardJs, stylesCss] = await Promise.all([
+            sandbox.readFile("board.mjs").catch(() => ""),
+            sandbox.readFile("styles.css").catch(() => ""),
+          ]);
+          return JSON.stringify({
+            taskSlug: task.slug,
+            updatedAt: Date.now(),
+            files: { "board.mjs": boardJs, "styles.css": stylesCss },
+          });
+        }
+        if (task.category === "custom") {
+          const indexHtml = await sandbox.readFile("index.html").catch(() => "");
+          if (indexHtml.trim()) {
+            return JSON.stringify({
+              taskSlug: task.slug,
+              updatedAt: Date.now(),
+              files: { "index.html": indexHtml },
+            });
+          }
+        }
       } catch {
         return undefined;
       }
+      return undefined;
     };
 
     const initialUiSnapshot = await captureUiSnapshot();
@@ -309,7 +402,7 @@ async function executeSingleAgentRun(params: {
       experimentId,
       role,
       harness,
-      taskInstructions: params.taskInstructions,
+      taskInstructions: task.instructions,
       sandbox,
       memoryNamespace: `exp:${experimentId}:${role}`,
       signal: params.signal,
@@ -361,15 +454,73 @@ async function executeSingleAgentRun(params: {
 
     await pushEvent({
       kind: "eval",
-      title: `Running independent hidden grader (${task.evaluatorVersion})`,
-      detail: "Exporting workspace outside sandbox and running deterministic verification checks.",
+      title: `Running verification (${task.evaluatorVersion})`,
+      detail:
+        task.category === "custom"
+          ? params.customVerifyCommand
+            ? `Running custom verification command: ${params.customVerifyCommand}`
+            : "Checking modified workspace artifacts."
+          : "Exporting workspace outside sandbox and running deterministic verification checks.",
     });
 
-    const [diffSummary, evaluation, finalUiSnapshot] = await Promise.all([
+    const [diffSummary, finalUiSnapshot] = await Promise.all([
       sandbox.getDiffSummary(),
-      runIndependentGrader(task, sandbox),
       captureUiSnapshot(),
     ]);
+
+    let evaluation: EvaluationResult;
+    if (task.category === "custom") {
+      if (params.customVerifyCommand) {
+        const execRes = await sandbox.exec(params.customVerifyCommand, 25_000);
+        const passed = execRes.exitCode === 0;
+        evaluation = {
+          passed,
+          score: passed ? 1 : 0,
+          totalChecks: 1,
+          passedChecks: passed ? 1 : 0,
+          evaluatorVersion: task.evaluatorVersion,
+          summary: passed
+            ? `Custom command passed (exit 0).`
+            : `Custom command failed (exit ${execRes.exitCode}).`,
+          checks: [
+            {
+              id: "custom-verify-cmd",
+              name: params.customVerifyCommand,
+              category: "functional",
+              passed,
+              durationMs: execRes.durationMs,
+              detail: ([execRes.stdout, execRes.stderr].filter(Boolean).join("\n").slice(0, 400) || `exit ${execRes.exitCode}`),
+            },
+          ],
+        };
+      } else {
+        const hasEdits = diffSummary.changedFiles.length > 0;
+        evaluation = {
+          passed: hasEdits,
+          score: hasEdits ? 1 : 0,
+          totalChecks: 1,
+          passedChecks: hasEdits ? 1 : 0,
+          evaluatorVersion: task.evaluatorVersion,
+          summary: hasEdits
+            ? `Agent produced ${diffSummary.changedFiles.length} modified file(s).`
+            : "No workspace files were modified.",
+          checks: [
+            {
+              id: "custom-artifacts",
+              name: "Workspace artifacts modified",
+              category: "functional",
+              passed: hasEdits,
+              durationMs: 0,
+              detail: hasEdits
+                ? `Changed: ${diffSummary.changedFiles.join(", ")}`
+                : "No file changes detected",
+            },
+          ],
+        };
+      }
+    } else {
+      evaluation = await runIndependentGrader(task, sandbox);
+    }
 
     await pushEvent({
       kind: "eval",
@@ -437,12 +588,14 @@ async function executePairedRunsInBackground(params: {
   experimentId: Id<"experiments">;
   baselineRunId: Id<"runs">;
   challengerRunId: Id<"runs">;
-  task: ReturnType<typeof getTaskBySlug> & object;
+  task: TaskManifest;
   baseline: HarnessConfig;
   challenger: HarnessConfig;
   sandboxBackend: SandboxBackend;
   multiVariableWarning: boolean;
   controller: AbortController;
+  customVerifyCommand?: string;
+  tempCustomDir?: string;
 }): Promise<void> {
   const { convex, experimentId, controller } = params;
   try {
@@ -459,11 +612,10 @@ async function executePairedRunsInBackground(params: {
         runId: params.baselineRunId,
         role: "baseline",
         harness: params.baseline,
-        taskSlug: params.task.slug,
-        taskInstructions: params.task.instructions,
-        sourceWorkspaceDir: params.task.workspaceDir,
+        task: params.task,
         sandboxBackend: params.sandboxBackend,
         signal: controller.signal,
+        customVerifyCommand: params.customVerifyCommand,
       }),
       executeSingleAgentRun({
         convex,
@@ -471,11 +623,10 @@ async function executePairedRunsInBackground(params: {
         runId: params.challengerRunId,
         role: "challenger",
         harness: params.challenger,
-        taskSlug: params.task.slug,
-        taskInstructions: params.task.instructions,
-        sourceWorkspaceDir: params.task.workspaceDir,
+        task: params.task,
         sandboxBackend: params.sandboxBackend,
         signal: controller.signal,
+        customVerifyCommand: params.customVerifyCommand,
       }),
     ]);
 
@@ -518,5 +669,8 @@ async function executePairedRunsInBackground(params: {
       .catch(() => {});
   } finally {
     activeControllers.delete(experimentId);
+    if (params.tempCustomDir) {
+      await fs.rm(params.tempCustomDir, { recursive: true, force: true }).catch(() => {});
+    }
   }
 }

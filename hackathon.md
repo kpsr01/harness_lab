@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** claude-sonnet-4-6 (via @earendil-works/pi-ai)
 - **Started:** 2026-12-24T06:34:06Z
-- **Last updated:** 2026-12-24T08:17:00Z
+- **Last updated:** 2026-12-24T08:29:45Z
 
 ## Partner evidence
 
@@ -36,5 +36,8 @@ Built Harness Lab V1 on the Next.js + TypeScript + Convex foundation. Implemente
 ### 2026-12-24 - 9973048
 Deployed Harness Lab to Vercel (`https://harness-lab-plum.vercel.app`) backed by Convex production (`https://colorful-narwhal-887.convex.cloud`). Fixed Vercel serverless `/api/readiness` bundling, added Next.js `after()` background execution, and fixed Daytona sandbox execution (`getWorkDir()`, native `fs.listFiles()`, and `/bin/sh` `codeRun` fallback). Verified a live Daytona + Anthropic (`claude-sonnet-4-6`) race on `react-kanban-bugfix`: both Baseline and Challenger passed 6/6 independent hidden checks, with Challenger finishing 8.83s faster (42.7s vs 51.6s) and slightly lower cost (\$0.0703 vs \$0.0722).
 
-### 2026-12-24 - working tree
+### 2026-12-24 - 7ce1f98
 Added real-time metric streaming (`toolCalls`, `modelCalls`, total input tokens incl. prompt cache, output tokens, estimated cost, and live ticking elapsed clock) during active runs (`src/lib/agent/pi-runner.ts`, `src/lib/worker/experiment-worker.ts`, `src/components/RunLane.tsx`), plus a live interactive side-by-side UI preview comparison (`src/components/SideBySideUiPreview.tsx`) with an expandable Tool Calls & Live Trace Comparison toggle on top (`src/components/HarnessLabApp.tsx`, `convex/schema.ts`, `convex/experiments.ts`).
+
+### 2026-12-24 - working tree
+Redesigned Harness Lab into a refined 5-step studio wizard (1. Task including Custom Tasks with optional starter file & verification command -> 2. Model & Reasoning effort via Pi `thinkingLevel` -> 3. Harness 1 tools -> 4. Harness 2 tools & delta preview -> 5. Pure Comparison Arena only) with Plus Jakarta Sans + JetBrains Mono typography and clean monochrome surfaces (`src/app/layout.tsx`, `src/app/globals.css`, `src/components/HarnessLabApp.tsx`, `src/lib/worker/experiment-worker.ts`).

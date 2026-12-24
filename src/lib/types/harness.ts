@@ -39,12 +39,23 @@ export type PartnerId =
   | "instabox"
   | "sentry";
 
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high";
+
 export interface ModelConfig {
   provider: ModelProvider;
   modelId: string;
   temperature: number;
   maxTokens: number;
+  thinkingLevel?: ThinkingLevel;
   baseUrl?: string;
+}
+
+export interface CustomTaskInput {
+  title: string;
+  instructions: string;
+  starterFileName?: string;
+  starterFileContent?: string;
+  verifyCommand?: string;
 }
 
 export interface ExecutionBudgets {

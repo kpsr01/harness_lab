@@ -1,11 +1,24 @@
 import type { Metadata } from "next";
+import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
 import "./globals.css";
 
+const plusJakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-mono",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Harness Lab — Coding-Agent Harness Experimentation Workstation",
+  title: "Harness Lab — Coding-Agent Harness Experimentation Studio",
   description:
-    "Design, fork, run, and evaluate coding-agent harnesses side by side in isolated sandboxes with real-time Convex event streaming and independent verification.",
+    "Design, fork, run, and independently evaluate coding-agent harnesses side by side in isolated sandboxes with real-time Convex streaming.",
 };
 
 export default function RootLayout({
@@ -14,7 +27,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}>
       <body>
         <ConvexClientProvider>{children}</ConvexClientProvider>
       </body>
