@@ -28,6 +28,7 @@ function computeDirectoryHash(dirPath: string): string {
 export function getSeededTasks(): TaskManifest[] {
   const root = process.cwd();
   const kanbanDir = path.join(root, "challenges", "react-kanban-bugfix");
+  const checkoutDir = path.join(root, "challenges", "checkout-release-audit");
   const incidentDir = path.join(root, "challenges", "responsive-incident-dashboard");
   const firecrawlDir = path.join(root, "challenges", "firecrawl-buildbreak-spec");
   const memoryDir = path.join(root, "challenges", "react-kanban-memory-followup");
@@ -59,6 +60,21 @@ export function getSeededTasks(): TaskManifest[] {
       snapshotHash: computeDirectoryHash(kanbanDir),
       evaluatorVersion: "kanban-grader@2.0.0",
       recommendedModules: ["plan_mode", "goal_mode", "parallel_tools", "anchor_browser"],
+      defaultMemoryMode: "cold",
+    },
+    {
+      slug: "checkout-release-audit",
+      title: "Browser-driven Checkout Release Audit",
+      category: "react-ui-bugfix",
+      difficulty: "advanced",
+      description: "Build a reusable end-to-end browser QA audit and produce actual measured release evidence across mobile, tablet and desktop. No real payment, no external site.",
+      instructions: "Read README.md. Implement audit.js to exercise the simulated checkout to confirmation, collect rendered geometry and state, reset, and save report.json from actual measurements at 360, 768 and 1280px. Do not modify the checkout fixture. Do not invent measured values.",
+      workspaceDir: checkoutDir,
+      graderDir: path.join(root, "graders", "checkout-release-audit"),
+      baseCommit: "checkout-audit-v1",
+      snapshotHash: computeDirectoryHash(checkoutDir),
+      evaluatorVersion: "checkout-audit-grader@1.0.0",
+      recommendedModules: ["anchor_browser"],
       defaultMemoryMode: "cold",
     },
     {
