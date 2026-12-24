@@ -3,6 +3,7 @@ import { mutation, query, internalMutation, internalAction } from "./_generated/
 import { internal } from "./_generated/api";
 import { requireWorkerToken, workerTokenArg } from "./workerAuth";
 import { chooseNextModule, decidePair, scoreOf } from "../src/lib/evolution/policy";
+import { trustedEvolutionOrigin } from "../src/lib/evolution/trusted-origin";
 import type { Doc, Id } from "./_generated/dataModel";
 
 const task = v.object({ slug:v.string(), snapshotHash:v.string(), baseCommit:v.string(), evaluatorVersion:v.string(),
@@ -28,7 +29,7 @@ export const create = mutation({
         args.modules.length>5||new Set(args.modules).size!==args.modules.length||args.training.slug===args.holdout.slug||args.training.slug==="queue-recovery-holdout"||
         args.budgetUsd<0.04||args.budgetUsd>15||args.pairReserveUsd<0.02||
         (args.rounds+1)*args.pairReserveUsd>args.budgetUsd+1e-8) throw new Error("Invalid study limits.");
-    const configuredOrigin=process.env.HARNESS_LAB_APP_ORIGIN?.trim();
+    const configuredOrigin=trustedEvolutionOrigin(process.env.HARNESS_LAB_APP_ORIGIN, process.env.CONVEX_CLOUD_URL);
     // The callback destination is preconfigured in both environments; a caller cannot redirect the worker secret.
     if(!configuredOrigin||new URL(configuredOrigin).origin!==args.appOrigin||!args.appOrigin.startsWith("https://"))
       throw new Error("Evolution callback origin is not configured consistently in Convex and Next.js.");
@@ -171,7 +172,7 @@ export const tick = internalMutation({
 export const dispatch = internalAction({
   args:{studyId:v.id("evolutionStudies"),index:v.number(),appOrigin:v.string()},
   handler:async(_ctx,args):Promise<void>=>{
-    const token=process.env.HARNESS_LAB_WORKER_TOKEN?.trim(), origin=process.env.HARNESS_LAB_APP_ORIGIN?.trim();
+    const token=process.env.HARNESS_LAB_WORKER_TOKEN?.trim(), origin=trustedEvolutionOrigin(process.env.HARNESS_LAB_APP_ORIGIN, process.env.CONVEX_CLOUD_URL);
     if(!token||token.length<32||!origin||new URL(origin).origin!==args.appOrigin) return;
     // No redirects: a moved deployment cannot receive the worker token.
     await fetch(args.appOrigin+"/api/evolution/"+args.studyId+"/advance",{method:"POST",redirect:"error",
@@ -219,3 +220,6 @@ export const publicList=query({
     return studies.filter(s=>s.publishedAt&&s.status==="completed").map(publicProjection);
   }
 });
+
+// Expose only configuration readiness, not credentials or callback responses.
+export const callbackReadiness=query({args:{},handler:async()=>({ready:Boolean(trustedEvolutionOrigin(process.env.HARNESS_LAB_APP_ORIGIN, process.env.CONVEX_CLOUD_URL)&& (process.env.HARNESS_LAB_WORKER_TOKEN?.trim().length??0)>=32)})});

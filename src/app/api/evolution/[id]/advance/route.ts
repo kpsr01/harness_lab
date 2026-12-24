@@ -4,6 +4,7 @@ import { api } from "../../../../../../convex/_generated/api";
 import type { Id } from "../../../../../../convex/_generated/dataModel";
 import { createWorkerConvexClient,getWorkerToken } from "@/lib/worker/convex-client";
 import { boundedJson } from "@/lib/security/operator-session";
+import { trustedEvolutionOrigin } from "@/lib/evolution/trusted-origin";
 import { freezeTask,harnessFingerprint,runtimeFingerprint } from "@/lib/evolution/fingerprint";
 import { proposeModule,validatePair } from "@/lib/evolution/launch";
 import { getTaskBySlug } from "@/lib/challenges/catalog";
@@ -37,12 +38,14 @@ export async function POST(request:Request,context:{params:Promise<{id:string}>}
     const input=validatePair(task.slug,baseline,candidate);
     if(harnessFingerprint(input.baseline)!==trial.incumbentFingerprint||harnessFingerprint(input.challenger)!==harnessFingerprint(candidate))
       throw new Error("Frozen harness changed after validation.");
+    const appOrigin=trustedEvolutionOrigin(process.env.HARNESS_LAB_APP_ORIGIN, process.env.NEXT_PUBLIC_CONVEX_URL);
+    if(!appOrigin)throw new Error("Evolution callback origin unavailable.");
     claimed=await convex.mutation(api.evolution.claim,{studyId,index,baselineJson:JSON.stringify(input.baseline),
       candidateJson:JSON.stringify(input.challenger),incumbentFingerprint:harnessFingerprint(input.baseline),
       candidateFingerprint:harnessFingerprint(input.challenger),taskFingerprint:frozen.fingerprint});
     if(!claimed)return NextResponse.json({skipped:true});
     const created=await launchLiveExperiment({...input,title:"Evolution · "+trial.kind+" "+(index+1),
-      evolutionStudy:{studyId,index},appOrigin:new URL(process.env.HARNESS_LAB_APP_ORIGIN!).origin});
+      evolutionStudy:{studyId,index},appOrigin});
     after(async()=>{await created.runPromise;});
     return NextResponse.json({experimentId:created.experimentId},{status:202});
   }catch(error){

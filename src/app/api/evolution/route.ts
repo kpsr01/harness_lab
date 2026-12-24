@@ -4,6 +4,7 @@ import { createWorkerConvexClient, getWorkerToken } from "@/lib/worker/convex-cl
 import { boundedJson, isOperatorAuthenticated } from "@/lib/security/operator-session";
 import { validateStudy } from "@/lib/evolution/launch";
 import { redactSensitiveText } from "@/lib/partners/sentry";
+import { trustedEvolutionOrigin } from "@/lib/evolution/trusted-origin";
 import { guestOwnerId, requireRunner } from "@/lib/security/guest-session";
 function owner(request:Request){
   if(isOperatorAuthenticated(request))return undefined;
@@ -21,7 +22,7 @@ export async function POST(request:Request){
   const denied=requireRunner(request);if(denied)return denied;
   try{
     const input=validateStudy(await boundedJson(request));
-    const configured=process.env.HARNESS_LAB_APP_ORIGIN?.trim();
+    const configured=trustedEvolutionOrigin(process.env.HARNESS_LAB_APP_ORIGIN, process.env.NEXT_PUBLIC_CONVEX_URL);
     if(!configured||!configured.startsWith("https://"))throw new Error("Evolution requires a trusted HTTPS app origin configured on both Next.js and Convex.");
     const convex=createWorkerConvexClient();
     const id=await convex.mutation(api.evolution.create,{...input,guestOwnerId:owner(request),appOrigin:new URL(configured).origin});
