@@ -17,6 +17,7 @@ import {
 } from "@/lib/partners/firecrawl";
 import type { SandboxSession } from "@/lib/partners/sandbox";
 import { captureRedactedError, tracePartnerCall } from "@/lib/partners/sentry";
+import { redactRequestKeys, type ProviderKeys } from "@/lib/security/provider-keys";
 import {
   createSupermemoryAdapter,
   isSupermemoryConfigured,
@@ -40,6 +41,8 @@ export interface PiRunOptions {
   experimentId: string;
   role: "baseline" | "challenger";
   harness: HarnessConfig;
+  /** A request-scoped key for the selected provider; never part of harness config. */
+  providerKey?: string;
   taskInstructions: string;
   sandbox: SandboxSession;
   livePreviewUrl?: string;
@@ -132,7 +135,7 @@ function buildEffectiveSystemPrompt(
   return parts.join("\n\n");
 }
 
-function resolveModelAndStream(harness: HarnessConfig): {
+function resolveModelAndStream(harness: HarnessConfig, providerKey?: string): {
   model: Model<Api>;
   streamFn: StreamFn;
 } {
@@ -147,14 +150,14 @@ function resolveModelAndStream(harness: HarnessConfig): {
     }
     models.setProvider(anthropicProvider());
   } else if (provider === "openai") {
-    if (!process.env.OPENAI_API_KEY?.trim()) {
+    if (!providerKey && !process.env.OPENAI_API_KEY?.trim()) {
       throw new Error(
         "OPENAI_API_KEY is not set on the server. Add it to your environment variables to run live OpenAI experiments.",
       );
     }
     models.setProvider(openaiProvider());
   } else if (provider === "google") {
-    if (!process.env.GEMINI_API_KEY?.trim() && !process.env.GOOGLE_API_KEY?.trim()) {
+    if (!providerKey && !process.env.GEMINI_API_KEY?.trim() && !process.env.GOOGLE_API_KEY?.trim()) {
       throw new Error(
         "GEMINI_API_KEY is not set on the server. Add it to your environment variables to run live Google Gemini experiments.",
       );
@@ -979,8 +982,14 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
   };
   const readFiles = new Set<string>();
 
+  const providerSecrets: ProviderKeys = options.harness.model.provider === "openai" || options.harness.model.provider === "google"
+    ? { [options.harness.model.provider]: options.providerKey } : {};
+  const sanitize = (text: string) => redactRequestKeys(text, providerSecrets);
   const safeEmit = (payload: PiRunEventPayload) => {
-    void Promise.resolve(options.onEvent(payload)).catch(() => {});
+    void Promise.resolve(options.onEvent({
+      ...payload, title: sanitize(payload.title), detail: sanitize(payload.detail),
+      ...(payload.payloadJson === undefined ? {} : { payloadJson: sanitize(payload.payloadJson) }),
+    })).catch(() => {});
   };
 
   const safeFileChanged = (relPath: string) => {
@@ -1009,7 +1018,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
   };
 
   const { model, streamFn } =
-    options.testOverride ?? resolveModelAndStream(options.harness);
+    options.testOverride ?? resolveModelAndStream(options.harness, options.providerKey);
 
   const runStart = Date.now();
   const budgetedStream: StreamFn = (requestModel, context, streamOptions) => {
@@ -1039,6 +1048,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     pendingModelEstimateUsd = estimate;
     return streamFn(requestModel, context, {
       ...streamOptions,
+      ...(options.providerKey ? { apiKey: options.providerKey } : {}),
       maxTokens: requested,
       temperature: options.harness.model.temperature,
       maxRetries: 0,
@@ -1250,7 +1260,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
       }
       if (event.message.stopReason === "error" && stoppedReason !== "budget_exceeded" && stoppedReason !== "aborted") {
         stoppedReason = "error";
-        errorMessage = event.message.errorMessage ?? "Model returned an error.";
+        errorMessage = sanitize(event.message.errorMessage ?? "Model returned an error.");
       }
     }
   });
@@ -1271,8 +1281,8 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     const reason = stoppedReason as PiRunResult["stoppedReason"];
     if (reason !== "aborted" && reason !== "budget_exceeded") {
       stoppedReason = "error";
-      errorMessage = err instanceof Error ? err.message : String(err);
-      captureRedactedError(err, {
+      errorMessage = sanitize(err instanceof Error ? err.message : String(err));
+      captureRedactedError(options.providerKey ? new Error(errorMessage) : err, {
         experimentId: options.experimentId,
         role: options.role,
       });
@@ -1285,8 +1295,8 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
 
   return {
     metrics: snapshotMetrics(),
-    finalResponse,
+    finalResponse: sanitize(finalResponse),
     stoppedReason,
-    errorMessage,
+    errorMessage: errorMessage === undefined ? undefined : sanitize(errorMessage),
   };
 }

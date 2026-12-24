@@ -4,6 +4,7 @@ import { captureRedactedError, redactSensitiveText } from "@/lib/partners/sentry
 import { launchLiveExperiment } from "@/lib/worker/experiment-worker";
 import { boundedJson, isSameOrigin, requireOperator } from "@/lib/security/operator-session";
 import { validateLaunch } from "@/lib/security/launch-validation";
+import { type ProviderKeys, redactRequestKeys } from "@/lib/security/provider-keys";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -25,6 +26,7 @@ function getTrustedAppOrigin(request: Request): string | undefined {
 
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return NextResponse.json({ error: "Cross-origin action is not allowed." }, { status: 403 });
+  let ephemeralKeys: ProviderKeys | undefined;
   try {
     const body = await boundedJson(request);
     if (body && typeof body === "object" && "mode" in body && body.mode === "replay") {
@@ -35,6 +37,7 @@ export async function POST(request: Request) {
     const denied = requireOperator(request);
     if (denied) return denied;
     const input = validateLaunch(body);
+    ephemeralKeys = input.providerKeys;
     const created = await launchLiveExperiment({ ...input, appOrigin: getTrustedAppOrigin(request) });
     after(async () => { await created.runPromise; });
     return NextResponse.json({
@@ -45,8 +48,8 @@ export async function POST(request: Request) {
       mode: "live",
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
-    captureRedactedError(err, { route: "/api/experiments" });
-    const message = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    const message = redactSensitiveText(redactRequestKeys(err instanceof Error ? err.message : String(err), ephemeralKeys));
+    captureRedactedError(ephemeralKeys ? new Error(message) : err, { route: "/api/experiments" });
     return NextResponse.json({ error: message.slice(0, 400) }, { status: 400 });
   }
 }

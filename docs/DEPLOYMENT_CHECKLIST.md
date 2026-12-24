@@ -10,7 +10,7 @@ Use secrets in the Vercel project settings (preview/production environments as a
 - `HARNESS_LAB_ACCESS_TOKEN`: separate strong private operator access value, Next.js server only. Signed HttpOnly sessions authorize live launches. Keep the operator group small.
 - `HARNESS_LAB_APP_ORIGIN`: trusted app HTTPS URL, e.g. `https://harness-lab-plum.vercel.app`. Configure a distinct matching HTTPS origin in preview testing.
 - Keep `HARNESS_LAB_ALLOW_LOCAL` unset in every hosted environment. Local mode is not an OS-level sandbox.
-- Keep the existing provider credentials server-side (`ANTHROPIC_API_KEY`, configured partners, and other model providers if needed).
+- Keep the existing provider credentials server-side (`ANTHROPIC_API_KEY`, configured partners, and other model providers if needed). Authorized operators may instead enter private OpenAI/Gemini model API keys in the Models step without configuring server model keys for those providers. Never store those request-scoped values in analytics, browser storage, logs, run documents, or exports. This does not bypass sandbox/partner authorization and does not include any consumer subscription quota.
 
 Set separate credentials for optional adapters only after authorization, and verify each with a bounded smoke run before calling it live. In particular the readiness endpoint confirms configuration, not a successful paid integration.
 

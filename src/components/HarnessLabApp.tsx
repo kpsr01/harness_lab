@@ -95,11 +95,13 @@ function HarnessModelColumn({
   harness,
   providers,
   onUpdateModel,
+  personalKeyConfigured,
 }: {
   title: string;
   subtitle: string;
   harness: HarnessConfig;
   providers: Record<ModelProvider, { configured: boolean; envVar: string }>;
+  personalKeyConfigured?: boolean;
   onUpdateModel: (patch: Partial<HarnessConfig["model"]>) => void;
 }) {
   const activeProviderReady = providers[harness.model.provider]?.configured ?? false;
@@ -130,14 +132,15 @@ function HarnessModelColumn({
                 style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}
               >
                 <span className={`status-dot ${ready ? "ready" : "warn"}`} />
-                <span style={{ textTransform: "capitalize" }}>{p}</span>
+                <span>{p === "openai" ? "OpenAI" : p === "google" ? "Gemini" : "Anthropic"}</span>
               </button>
             );
           })}
         </div>
+        {personalKeyConfigured && <span style={{fontSize:11.5,color:"var(--text-secondary)"}}>Your API key will be used for this lane.</span>}
         {!activeProviderReady && (
           <span style={{ fontSize: 11.5, color: "#fbbf24", marginTop: 4 }}>
-            <code className="mono">{providers[harness.model.provider]?.envVar}</code> not set on server.
+            No key configured. Add your provider API key below or choose a configured model.
           </span>
         )}
       </div>
@@ -218,6 +221,17 @@ export function HarnessLabApp() {
     google: { configured: false, envVar: "GEMINI_API_KEY" },
     "openai-compatible": { configured: false, envVar: "OPENAI_COMPATIBLE_API_KEY" },
   });
+
+  // Credentials are deliberately never persisted to localStorage/sessionStorage,
+  // Convex records, harness configuration, URL parameters, or exports.
+  const [providerKeys, setProviderKeys] = useState<{openai: string; google: string}>({openai:"",google:""});
+  const validPersonalKey = (value: string) => /^[A-Za-z0-9_.-]{20,512}$/.test(value.trim());
+  const personalKeyFor = (provider: ModelProvider) => (provider === "openai" || provider === "google") && validPersonalKey(providerKeys[provider]);
+  const effectiveProviders = {
+    ...providers,
+    openai: {...providers.openai, configured: providers.openai.configured || personalKeyFor("openai")},
+    google: {...providers.google, configured: providers.google.configured || personalKeyFor("google")},
+  };
 
   // Step 1 state: Task + Sandbox + Memory
   const [selectedTaskSlug, setSelectedTaskSlug] = useState("react-kanban-bugfix");
@@ -457,9 +471,10 @@ export function HarnessLabApp() {
   const logout = async () => {
     await fetch("/api/session", { method: "DELETE" });
     setSession((prev) => ({ ...prev, authenticated: false }));
+    setProviderKeys({openai:"",google:""});
   };
   const launchReady = Boolean(
-    session.workerConfigured && providers[baseline.model.provider]?.configured && providers[challenger.model.provider]?.configured &&
+    session.workerConfigured && effectiveProviders[baseline.model.provider]?.configured && effectiveProviders[challenger.model.provider]?.configured &&
     (sandboxBackend === "local-isolated" ? session.allowLocalBackend : partnerMap.get(sandboxBackend)?.configured) &&
     [...baseline.enabledModules, ...challenger.enabledModules].every((id) => {
       const partner = MODULE_LIST.find((module) => module.id === id)?.partnerId;
@@ -472,6 +487,11 @@ export function HarnessLabApp() {
       try { sourceToken = sessionStorage.getItem(`harness-read:${memorySourceId}`) ?? undefined; } catch {}
       if (!sourceToken) throw new Error("This source no longer has its private read capability; select a different prior run.");
     }
+    const selectedProviders = [(pair?.baseline ?? baseline).model.provider, (pair?.challenger ?? challenger).model.provider];
+    const requestKeys = Object.fromEntries((["openai","google"] as const)
+      .filter(provider => selectedProviders.includes(provider) && providerKeys[provider].trim())
+      .map(provider => [provider, providerKeys[provider].trim()]));
+    if (Object.values(requestKeys).some(value => !validPersonalKey(value))) throw new Error("Check your API key format.");
     const res = await fetch("/api/experiments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -483,6 +503,7 @@ export function HarnessLabApp() {
         } : {}),
         baseline: pair?.baseline ?? baseline,
         challenger: pair?.challenger ?? challenger,
+        ...(Object.keys(requestKeys).length ? {providerKeys: requestKeys} : {}),
         sandboxBackend,
         memoryMode,
         publishDemo: selectedTaskSlug !== "custom" && publishDemo && !sourceToken,
@@ -749,7 +770,7 @@ export function HarnessLabApp() {
           loading={!loaded} launching={launching || study?.status === "running"} launchReady={launchReady} authenticated={session.authenticated}
           isolatedModule={isolatedModule} publishDemo={!memorySourceId && publishDemo} onPublishDemo={(publish) => { if (!memorySourceId) setPublishDemo(publish); }} onStudy={handleLaunchStudy}
           onChooseTask={handleSelectTask} onToggleModule={(id) => toggleModule("challenger", id)}
-          onIsolateModule={isolateModule} onLaunch={handleLaunchLive} onConfigure={() => setStep(1)}
+          onIsolateModule={isolateModule} onLaunch={handleLaunchLive} onConfigure={() => setStep(1)} onModelKeys={() => setStep(2)}
           onAccess={() => setShowAccess(true)} onOpenExperiment={(id) => { setStudy(null); openExperiment(id); }}
           onHistory={() => setShowHistory(true)} onPartners={() => setShowPartners(true)}
         />
@@ -1036,17 +1057,33 @@ export function HarnessLabApp() {
               title="Harness 1 (Baseline)"
               subtitle="Control model & reasoning level"
               harness={baseline}
-              providers={providers}
+              providers={effectiveProviders}
+              personalKeyConfigured={personalKeyFor(baseline.model.provider)}
               onUpdateModel={updateBaselineModel}
             />
             <HarnessModelColumn
               title="Harness 2 (Challenger)"
               subtitle="Challenger model & reasoning level"
               harness={challenger}
-              providers={providers}
+              providers={effectiveProviders}
+              personalKeyConfigured={personalKeyFor(challenger.model.provider)}
               onUpdateModel={updateChallengerModel}
             />
           </div>
+
+          <section className="panel-card byok-panel" aria-labelledby="byok-title">
+            <div className="byok-heading"><div><span className="wizard-eyebrow">Provider access</span><h2 id="byok-title">Bring your own API keys</h2><p>Use your own OpenAI and Gemini accounts in either lane, or run them head to head. Shared infrastructure and partner usage still require operator access.</p></div><button type="button" className="btn" onClick={() => setProviderKeys({openai:"",google:""})} disabled={!providerKeys.openai && !providerKeys.google}>Clear both keys</button></div>
+            <div className="choice-grid">
+              {([{id:"openai",name:"OpenAI / GPT",url:"https://platform.openai.com/api-keys"},{id:"google",name:"Google / Gemini",url:"https://aistudio.google.com/apikey"}] as const).map(({id,name,url}) => (
+                <div key={id} className="field-group byok-field">
+                  <div className="byok-label"><label className="field-label" htmlFor={`personal-${id}`}>{name} API key</label><a href={url} target="_blank" rel="noopener noreferrer">Get API key ↗</a></div>
+                  <input id={`personal-${id}`} type="password" className="text-input mono" value={providerKeys[id]} maxLength={512} onChange={event => setProviderKeys(prev => ({...prev,[id]:event.target.value}))} placeholder={providers[id].configured ? "Optional — defaults to server key" : "Paste your provider API key"} autoComplete="new-password" spellCheck={false} autoCapitalize="none" aria-describedby={`key-help-${id}`} />
+                  <span id={`key-help-${id}`} className={providerKeys[id] && !personalKeyFor(id) ? "byok-warning" : "byok-help"}>{personalKeyFor(id) ? "Key entered (not verified). Used only for selected provider runs." : providerKeys[id] ? "Check the key format." : providers[id].configured ? "Server provider available." : "Required to run this provider."}</span>
+                </div>
+              ))}
+            </div>
+            <p className="byok-privacy"><LockKeyhole size={14}/> Keys stay in this tab's memory until cleared or refreshed. Sent securely to the worker for model calls only; never saved in experiments or exports. API billing is separate from ChatGPT and Gemini consumer plans.</p>
+          </section>
 
           <div style={{ marginTop: 18 }}>
             <button

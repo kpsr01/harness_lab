@@ -90,7 +90,7 @@ function LaneBlueprint({ harness, role }: { harness: HarnessConfig; role: "basel
 export function ExperimentArena({
   tasks, selectedTaskSlug, baseline, challenger, partners, sandboxBackend, configDiff,
   recent, loading, launching, launchReady, authenticated, isolatedModule, publishDemo, onPublishDemo, onStudy, onChooseTask, onToggleModule,
-  onIsolateModule, onLaunch, onConfigure, onAccess, onOpenExperiment, onHistory, onPartners,
+  onIsolateModule, onLaunch, onConfigure, onModelKeys, onAccess, onOpenExperiment, onHistory, onPartners,
 }: {
   tasks: ArenaTask[];
   selectedTaskSlug: string;
@@ -113,6 +113,7 @@ export function ExperimentArena({
   onIsolateModule: (id: ModuleId) => void;
   onLaunch: () => void;
   onConfigure: () => void;
+  onModelKeys: () => void;
   onAccess: () => void;
   onOpenExperiment: (id: string) => void;
   onHistory: () => void;
@@ -178,6 +179,7 @@ export function ExperimentArena({
         <div className="research-race-layout">
           <div className="research-race-body">
             <div className="research-experiment-meta"><span><GitFork size={14}/> Identical starting snapshot <b>{activeTask?.snapshotHash?.slice(0, 8) ?? "—"}</b></span><span><span className="research-dot"/> {sandboxBackend} × 2</span></div>
+            <div className="research-experiment-meta"><span>Compare with your own OpenAI or Gemini model keys</span><button type="button" className="research-text-button" onClick={onModelKeys}>Models &amp; API keys <ArrowRight size={14}/></button></div>
             <div className="research-lanes">
               <LaneBlueprint harness={baseline} role="baseline" />
               <div className="research-versus" aria-hidden="true">VS</div>

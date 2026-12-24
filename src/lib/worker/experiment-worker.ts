@@ -22,6 +22,7 @@ import {
 import type { SandboxSession } from "@/lib/partners/sandbox";
 import { selectPriorMemoryLanes, type PriorLaneMemory, type PriorMemoryLanes } from "@/lib/partners/prior-memory";
 import { captureRedactedError, redactSensitiveText } from "@/lib/partners/sentry";
+import { type ProviderKeys, requestKeyForProvider, redactRequestKeys } from "@/lib/security/provider-keys";
 import {
   seedProjectMemory,
   importPriorRunMemory,
@@ -94,6 +95,7 @@ export interface LaunchExperimentInput {
   memoryMode: MemoryMode;
   appOrigin?: string;
   publishDemo?: boolean;
+  providerKeys?: ProviderKeys;
   memorySource?: { experimentId: string; readToken: string };
 }
 
@@ -340,6 +342,7 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     sandboxBackend: input.sandboxBackend,
     memoryMode: input.memoryMode,
     priorMemory,
+    providerKeys: input.providerKeys,
     appOrigin: input.appOrigin,
     baselinePreviewToken: publicDemo ? undefined : baselinePreviewToken,
     challengerPreviewToken: publicDemo ? undefined : challengerPreviewToken,
@@ -362,6 +365,7 @@ async function executeSingleAgentRun(params: {
   runId: Id<"runs">;
   role: "baseline" | "challenger";
   harness: HarnessConfig;
+  providerKey?: string;
   task: TaskManifest;
   sandboxBackend: SandboxBackend;
   memoryMode: MemoryMode;
@@ -379,8 +383,13 @@ async function executeSingleAgentRun(params: {
   const hostedPreviewUrl = params.appOrigin
     ? `${params.appOrigin}/api/preview/${runId}${params.previewToken ? "?previewToken=" + encodeURIComponent(params.previewToken) : ""}`
     : undefined;
-  const sanitizeLog = (value: string) => redactSensitiveText(params.previewToken ? value.split(params.previewToken).join("[REDACTED]") : value);
+  const sanitizeLog = (value: string) => {
+    let text = params.previewToken ? value.split(params.previewToken).join("[REDACTED]") : value;
+    if (params.providerKey) text = text.split(params.providerKey).join("[REDACTED]");
+    return redactSensitiveText(text);
+  };
 
+  const scrubKey = (value: string) => params.providerKey ? value.split(params.providerKey).join("[REDACTED]") : value;
   const pushEvent = async (ev: PiRunEventPayload) => {
     seq += 1;
     await convex
@@ -431,7 +440,7 @@ async function executeSingleAgentRun(params: {
         const text = await fs
           .readFile(path.join(task.workspaceDir, entry.name), "utf8")
           .catch(() => "");
-        filesMap[entry.name] = text.slice(0, 45_000);
+        filesMap[entry.name] = scrubKey(text).slice(0, 45_000);
       }
       if (Object.keys(filesMap).length === 0) return undefined;
       lastSnapshotFingerprint = computeFingerprint(filesMap, "");
@@ -515,7 +524,7 @@ async function executeSingleAgentRun(params: {
 
         for (const rel of ordered) {
           const text = await sandbox.readFile(rel).catch(() => "");
-          filesMap[rel] = text.slice(0, 45_000);
+          filesMap[rel] = scrubKey(text).slice(0, 45_000);
         }
 
         const diffSummary = await sandbox.getDiffSummary().catch(() => ({
@@ -529,7 +538,7 @@ async function executeSingleAgentRun(params: {
             ([name, body]) => /\.html?$/i.test(name) && body.trim().length > 0,
           );
 
-        const trimmedDiff = diffSummary.unifiedDiff.slice(0, 16_000);
+        const trimmedDiff = scrubKey(diffSummary.unifiedDiff).slice(0, 16_000);
         const fingerprint = computeFingerprint(filesMap, trimmedDiff);
         const changed = force || fingerprint !== lastSnapshotFingerprint;
         if (changed) {
@@ -547,7 +556,7 @@ async function executeSingleAgentRun(params: {
         return {
           uiSnapshotJson,
           changedFiles: diffSummary.changedFiles,
-          diffPreview: diffSummary.unifiedDiff,
+          diffPreview: scrubKey(diffSummary.unifiedDiff),
           hasHtmlPreview,
           changed,
         };
@@ -637,6 +646,7 @@ async function executeSingleAgentRun(params: {
       experimentId,
       role,
       harness,
+      providerKey: params.providerKey,
       taskInstructions: task.instructions,
       sandbox,
       livePreviewUrl,
@@ -766,7 +776,7 @@ async function executeSingleAgentRun(params: {
       metrics: result.metrics,
       evaluation,
       changedFiles: diffSummary.changedFiles,
-      diffPreview: diffSummary.unifiedDiff,
+      diffPreview: scrubKey(diffSummary.unifiedDiff),
       uiSnapshotJson: finalUiSnapshot,
       errorMessage: result.errorMessage ? sanitizeLog(result.errorMessage) : undefined,
       completedAt: Date.now(),
@@ -779,7 +789,7 @@ async function executeSingleAgentRun(params: {
     };
   } catch (err) {
     const msg = sanitizeLog(err instanceof Error ? err.message : String(err));
-    captureRedactedError(err, { experimentId, role });
+    captureRedactedError(params.providerKey ? new Error(msg) : err, { experimentId, role });
     await pushEvent({
       kind: "error",
       title: "Run failed",
@@ -821,6 +831,7 @@ async function executePairedRunsInBackground(params: {
   sandboxBackend: SandboxBackend;
   memoryMode: MemoryMode;
   priorMemory?: PriorMemoryLanes;
+  providerKeys?: ProviderKeys;
   appOrigin?: string;
   baselinePreviewToken?: string;
   challengerPreviewToken?: string;
@@ -861,6 +872,7 @@ async function executePairedRunsInBackground(params: {
         runId: params.baselineRunId,
         role: "baseline",
         harness: params.baseline,
+        providerKey: requestKeyForProvider(params.providerKeys, params.baseline.model.provider),
         task: params.task,
         sandboxBackend: params.sandboxBackend,
         memoryMode: params.memoryMode,
@@ -876,6 +888,7 @@ async function executePairedRunsInBackground(params: {
         runId: params.challengerRunId,
         role: "challenger",
         harness: params.challenger,
+        providerKey: requestKeyForProvider(params.providerKeys, params.challenger.model.provider),
         task: params.task,
         sandboxBackend: params.sandboxBackend,
         memoryMode: params.memoryMode,
@@ -908,12 +921,12 @@ async function executePairedRunsInBackground(params: {
       completedAt: Date.now(),
     });
   } catch (err) {
-    captureRedactedError(err, { experimentId });
+    captureRedactedError(params.providerKeys ? new Error(redactRequestKeys(err instanceof Error ? err.message : String(err), params.providerKeys)) : err, { experimentId });
     await convex
       .mutation(api.experiments.updateExperimentStatus, {
         experimentId,
         status: "failed",
-        orchestratorNote: redactSensitiveText(err instanceof Error ? err.message : String(err)).slice(0, 400),
+        orchestratorNote: redactSensitiveText(redactRequestKeys(err instanceof Error ? err.message : String(err), params.providerKeys)).slice(0, 400),
         completedAt: Date.now(),
       })
       .catch(() => {});

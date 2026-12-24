@@ -2,6 +2,7 @@ import type { CustomTaskInput, HarnessConfig, MemoryMode, SandboxBackend } from 
 import { MODULE_REGISTRY, PROVIDER_MODELS } from "@/lib/modules/registry";
 import { getTaskBySlug } from "@/lib/challenges/catalog";
 import { allowLocalBackend } from "./operator-session";
+import { type ProviderKeys, requestKeyForProvider, validateProviderKeys } from "./provider-keys";
 
 type PlainObject = Record<string, unknown>;
 
@@ -38,7 +39,7 @@ export const PUBLIC_RUN_LIMITS = {
   maxTokens: 8192,
 } as const;
 
-export function validateHarness(input: unknown): HarnessConfig {
+export function validateHarness(input: unknown, providerKeys?: ProviderKeys): HarnessConfig {
   const raw = object(input, "harness");
   const model = object(raw.model, "model");
   const budgets = object(raw.budgets, "budgets");
@@ -47,7 +48,7 @@ export function validateHarness(input: unknown): HarnessConfig {
   const providerReady = provider === "google"
     ? (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)
     : process.env[provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"];
-  if (!providerReady?.trim()) throw new Error("Selected model provider is not configured.");
+  if (!requestKeyForProvider(providerKeys, provider) && !providerReady?.trim()) throw new Error("Selected model provider is not configured. Add an API key or select a configured provider.");
   if (model.baseUrl !== undefined) throw new Error("Custom model provider URLs are not accepted.");
   if (!Array.isArray(raw.enabledModules) || raw.enabledModules.length > Object.keys(MODULE_REGISTRY).length) throw new Error("Invalid module list.");
   const moduleIds = Object.keys(MODULE_REGISTRY) as HarnessConfig["enabledModules"];
@@ -115,6 +116,7 @@ export function validateLaunch(input: unknown): {
   sandboxBackend: SandboxBackend;
   memoryMode: MemoryMode;
   publishDemo: boolean;
+  providerKeys?: ProviderKeys;
   memorySource?: { experimentId: string; readToken: string };
 } {
   const raw = object(input, "launch request");
@@ -128,8 +130,16 @@ export function validateLaunch(input: unknown): {
   const customTask = taskSlug === "custom" ? validateCustomTask(raw.customTask) : undefined;
   if (customTask?.githubRepo && sandboxBackend === "local-isolated") throw new Error("Imported code requires a remote sandbox.");
   if (customTask && raw.publishDemo === true) throw new Error("Custom tasks cannot be published.");
-  const baseline = validateHarness(raw.baseline);
-  const challenger = validateHarness(raw.challenger);
+  const providerKeys = validateProviderKeys(raw.providerKeys);
+  if (Object.values(providerKeys).some(Boolean) && sandboxBackend === "local-isolated") throw new Error("Personal API keys require remote isolated sandboxes.");
+  const baseline = validateHarness(raw.baseline, providerKeys);
+  const challenger = validateHarness(raw.challenger, providerKeys);
+  const publicInputs = JSON.stringify({ title: raw.title, taskSlug, customTask, baseline, challenger });
+  if (Object.values(providerKeys).some(key => key && publicInputs.includes(key))) throw new Error("Keep API keys in the dedicated credential fields, not task or harness text.");
+  // Only ship selected providers to the worker; discard any unused entry.
+  for (const key of ["openai", "google"] as const) {
+    if (baseline.model.provider !== key && challenger.model.provider !== key) delete providerKeys[key];
+  }
   const memoryMode = oneOf(raw.memoryMode ?? "cold", ["cold", "warm", "held_out"] as const, "memory mode");
   let memorySource: { experimentId: string; readToken: string } | undefined;
   if (raw.memorySource !== undefined) {
@@ -158,6 +168,7 @@ export function validateLaunch(input: unknown): {
     sandboxBackend,
     memoryMode,
     publishDemo: raw.publishDemo === true,
+    providerKeys,
     memorySource,
   };
 }
