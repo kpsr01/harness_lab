@@ -196,7 +196,7 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
       "Adds `browser_inspect` powered by Anchor Browser to open the run's live preview URL in real headless Chromium and inspect computed CSS, DOM, and interactions.",
     effectSummary: "Live headless Chromium DOM & CSS inspection",
     envVarsRequired: ["ANCHORBROWSER_API_KEY"],
-    defaultOptions: { viewportWidth: 1280, viewportHeight: 800 },
+    defaultOptions: { viewportWidth: 1280, viewportHeight: 800, inspectionMode: 0 },
   },
   firecrawl_docs: {
     id: "firecrawl_docs",
@@ -232,6 +232,7 @@ export interface NumericModuleOption {
   max: number;
   step: number;
   unit?: string;
+  choices?: readonly {value: number; label: string}[];
 }
 
 export const EDITABLE_MODULE_OPTIONS: Partial<Record<ModuleId, Record<string, NumericModuleOption>>> = {
@@ -246,6 +247,7 @@ export const EDITABLE_MODULE_OPTIONS: Partial<Record<ModuleId, Record<string, Nu
     maxToolResultChars: { label: "Older tool result limit", description: "Maximum text kept per retained older tool-result block, plus a compaction marker.", min: 400, max: 8000, step: 100, unit: "chars" },
   },
   anchor_browser: {
+    inspectionMode: { label: "Browser mode", description: "Normal returns the standard DOM/CSS snapshot. DOM code mode runs model-written JavaScript inside the disposable preview and returns its chosen result.", min:0, max:1, step:1, choices:[{value:0,label:"Normal snapshot"},{value:1,label:"DOM code mode"}] },
     viewportWidth: { label: "Viewport width", description: "Real Chromium CSS viewport width on Anchor Browser.", min: 320, max: 1920, step: 1, unit: "px" },
     viewportHeight: { label: "Viewport height", description: "Real Chromium CSS viewport height on Anchor Browser.", min: 320, max: 1440, step: 1, unit: "px" },
   },

@@ -121,7 +121,11 @@ function buildEffectiveSystemPrompt(
       "Module active (Supermemory Project Memory): ALWAYS call `memory_search` early to check for prior session architectural conventions, naming rules, or constraints stored in this project's Supermemory namespace. Use `memory_save` to store reusable findings.",
     );
   }
-  if (enabled.has("anchor_browser")) {
+  if (enabled.has("anchor_browser") && moduleOptionNumber(harness,"anchor_browser","inspectionMode") === 1) {
+    parts.push(livePreviewUrl
+      ? "Module active (Anchor DOM Code Mode): Use browser_code to run a JavaScript function body in this run's live preview. Use document.querySelectorAll, getComputedStyle, loops and filtering; return a concise JSON-serializable value. The preview refreshes after edits. Do not access external URLs or APIs."
+      : "Anchor DOM Code Mode requires a live preview; it cannot run for this task.");
+  } else if (enabled.has("anchor_browser")) {
     parts.push(
       livePreviewUrl
         ? `Module active (Anchor Browser Live Inspector): A live rendered preview of your workspace is hosted at ${livePreviewUrl} (it updates automatically after each file edit). Use \`browser_inspect\` with this URL to inspect computed CSS, visual clipping, active states, and interactive DOM behavior in headless Chromium.`
@@ -734,7 +738,32 @@ function buildOptionalModuleTools(options: {
     tools.push(memorySearchTool, memorySaveTool);
   }
 
-  if (enabledModules.has("anchor_browser")) {
+  if (enabledModules.has("anchor_browser") && moduleOptionNumber(harness,"anchor_browser","inspectionMode") === 1) {
+    const codeParams = obj({code: str({description:"JavaScript function body operating on the current preview DOM. Use return to produce a small JSON value. No imports or external network."})});
+    const codeTool: AgentTool<typeof codeParams> = {
+      name:"browser_code",
+      label:"Anchor DOM Code Mode",
+      description:"Execute a short JavaScript inspection program in the isolated live preview using real Chromium via Anchor CDP; combine DOM/CSS reads, loops and transformations into one tool call.",
+      parameters:codeParams,
+      async execute(_id, params) {
+        if (!livePreviewUrl) return { content:[{type:"text",text:"DOM code mode requires a live task preview."}], details:{error:"missing_preview"}, isError:true };
+        try {
+          const result = await tracePartnerCall("anchorbrowser.inspect","anchorbrowser",()=>inspectUrlWithAnchorBrowser({
+            url:livePreviewUrl,task:"DOM code mode",code:params.code,
+            viewportWidth:moduleOptionNumber(harness,"anchor_browser","viewportWidth"),
+            viewportHeight:moduleOptionNumber(harness,"anchor_browser","viewportHeight"),
+          }));
+          emit({kind:"browser",title:`Anchor Browser: ${result.url}`,detail:result.summary.slice(0,1000),toolName:"browser_code"});
+          return {content:[{type:"text",text:result.summary}],details:result};
+        } catch (err) {
+          const msg=err instanceof Error ? err.message : String(err);
+          emit({kind:"browser",title:"Anchor Browser error",detail:msg,toolName:"browser_code"});
+          return {content:[{type:"text",text:msg}],details:{error:msg},isError:true};
+        }
+      },
+    };
+    tools.push(codeTool);
+  } else if (enabledModules.has("anchor_browser")) {
     const browserParams = obj({
       url: opt(
         str({
@@ -1141,7 +1170,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
         };
       }
 
-      const paidTool = ["browser_inspect", "docs_fetch", "docs_search", "memory_save", "memory_search"].includes(toolCall.name);
+      const paidTool = ["browser_inspect", "browser_code", "docs_fetch", "docs_search", "memory_save", "memory_search"].includes(toolCall.name);
       if (paidTool && remotePartnerCalls >= 15) {
         return { block: true, reason: "This lane's remote partner call limit (15) has been reached; continue without paid partner tools." };
       }

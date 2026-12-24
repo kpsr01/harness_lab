@@ -341,7 +341,7 @@ export function suggestNextTrial(
         !arm.lane.marks.some((mark) => mark.category === category || (
           mark.category === "error" && mark.event.kind === category
         ) || mark.event.kind === "tool_start" && (
-          category === "docs" ? mark.event.toolName?.startsWith("docs_") : category === "memory" ? mark.event.toolName?.startsWith("memory_") : mark.event.toolName === "browser_inspect"
+          category === "docs" ? mark.event.toolName?.startsWith("docs_") : category === "memory" ? mark.event.toolName?.startsWith("memory_") : ["browser_inspect","browser_code"].includes(mark.event.toolName ?? "")
         )),
       );
       if (unused) return make(arm.role, unused[1], "disable", "Test whether an unused capability is needed",

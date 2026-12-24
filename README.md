@@ -40,7 +40,7 @@ Freeze the model and repo snapshot. Add a single tool, memory layer, or runtime 
 | Convex | Harness versions, tasks, paired runs, real-time traces, transactional launch limits, leases, cancellation and optional debrief records |
 | Daytona | Fresh remote coding workspaces and separate credential-free grading workspaces |
 | Firecrawl | Live external documentation search and retrieval module |
-| Anchor Browser | Deterministic remote browser inspection module |
+| Anchor Browser | Native CDP cloud browser, optional DOM code mode for the isolated live preview |
 | Supermemory | Isolated project memory with authenticated same-role prior-run transfer, verified recall and separately labeled seeded ADR fallback |
 | Mastra | Workflow for real paired execution and comparison synthesis, outside the Pi runtime |
 | Sentry | Optional redacted error capture and operation tracing |
@@ -48,7 +48,9 @@ Freeze the model and repo snapshot. Add a single tool, memory layer, or runtime 
 | WorkOS | Optional AuthKit admin login, limited to explicitly allowlisted identities |
 | Composio | Optional configured admin-only GitHub issue intake via documented read-only proxy and explicit allowlist |
 
-Partner configuration and successful runtime evidence are distinct. Convex, Daytona, Firecrawl, Mastra and Supermemory have successful public runtime evidence. Anchor Browser is configured but its live inspection returned HTTP 401; other optional adapters are not live-verified. Never count credential presence or a dependency alone as a successful integration.
+Partner configuration and successful runtime evidence are distinct. Convex, Daytona, Firecrawl, Mastra, Supermemory and Anchor Browser have successful public runtime evidence. Anchor initially returned HTTP 401 and 403; the supported direct CDP integration subsequently performed three real DOM/CSS inspections. Other optional adapters are not live-verified. Never count credential presence or a dependency alone as a successful integration.
+
+For browser ablations, enable Anchor Browser in both lanes and change only **Module parameters → Browser mode**: Normal snapshot or DOM code mode (model-authored JavaScript on the sandboxed task preview, not arbitrary server execution). The same remote browser, task, and independent evaluator are used; speed/cost are measured, not assumed.
 
 All harnesses use the same Pi core runner with a minimal four-tool baseline: `read`, `write`, `edit`, `bash`. Optional modules cover planning, persistence, parallel tools, code search, batch edits, diff review, read-before-edit, verification, compaction, browser access, docs retrieval and project memory.
 

@@ -19,6 +19,7 @@ type Observation = { partner: PartnerId; ok: boolean; at: number; experimentId?:
 const mockTested = new Set<PartnerId>(["anchorbrowser", "instabox", "mastra", "workos", "supermemory", "composio"]);
 const partnerTools = {
   browser_inspect: "anchorbrowser",
+  browser_code: "anchorbrowser",
   docs_fetch: "firecrawl",
   docs_search: "firecrawl",
   memory_search: "supermemory",

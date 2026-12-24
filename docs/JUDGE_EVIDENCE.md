@@ -4,7 +4,7 @@
 
 **The question:** What changes when only the harness changes? Start with Pi's four tools, keep the coding model, starting workspace and evaluator frozen, and test a single capability. Each score comes from independent checks rather than the agent claiming it completed a task.
 
-All new results below came from the publicly deployed app on `c5aa13e`, using Claude Haiku 5.5, temperature 0, thinking off, and max output 4096. Model estimates exclude sandbox/partner charges; latency is observed elapsed time, not a universal benchmark. The small number of runs supports a demo, not a statistically significant generalization.
+Initial results below came from the publicly deployed app on `c5aa13e`, using Claude Haiku 5.5, temperature 0, thinking off, and max output 4096. Model estimates exclude sandbox/partner charges; latency is observed elapsed time, not a universal benchmark. The small number of runs supports a demo, not a statistically significant generalization.
 
 ## 1. Memory: one module
 
@@ -43,7 +43,7 @@ Preselected cost objective, two allowed training mutations (code search, verific
 
 **Result:** The training champion did not demonstrate generalization. The public summary contains all trials and the holdout regression (no private run links or raw prompts). Total estimated model cost across the six runs: $0.024935; $0.60 model estimate was reserved, not spent. Training snapshot `49a5d60aaca69125009218027aa64726f16a24ecc13e6c29c3ba0dc10ae68d6f` (`config-grader@1.0.0`); holdout snapshot `db44c360e0aa25f827b20dc1e7ac1c15821f608fd06d60ef580a6cb65708ccad` (`queue-grader@1.0.0`).
 
-## 4. Negative control: Anchor Browser did not authenticate
+## 4. Anchor Browser: failed attempts and verified repair
 
 [Recorded Anchor-only pair](https://harness-lab-plum.vercel.app/?experiment=j579kg8t7q3tp5nj9sfthtfa9d8mqpcb)
 
@@ -52,7 +52,16 @@ Preselected cost objective, two allowed training mutations (code search, verific
 | Vanilla | 6/6 | 11.812s | $0.002170 |
 | + Anchor Browser | 6/6 | 14.521s | $0.002601 |
 
-The challenger attempted the live inspection but the provider returned HTTP 401. It still passed the task through other tools. This is **failed provider verification**, not evidence Anchor Browser works. The failed operation remains public, and we did not repeat with rejected credentials. Snapshot `94cbeafa76e3d876b2262d01329c48db3e28a6845569177d0bb248a10d4d28bf`, evaluator `kanban-grader@2.0.0`.
+The challenger attempted the live inspection but the provider returned HTTP 401. It still passed the task through other tools. This is **failed provider verification**, not evidence Anchor Browser works. The failed operation remains public. After a credential update, [a second attempt](https://harness-lab-plum.vercel.app/?experiment=j57c04n6tzz439hd7yk6fyqhfn8mq417) returned 403. Both attempts remain negative evidence. Snapshot `94cbeafa76e3d876b2262d01329c48db3e28a6845569177d0bb248a10d4d28bf`, evaluator `kanban-grader@2.0.0`.
+
+The adapter was changed to direct native CDP, using Anchor's ordinary cloud browser session API instead of hosted code execution. [Successful production retest on 30aac25](https://harness-lab-plum.vercel.app/?experiment=j57cmezs6939xpf5vmgxe7wrg58mppkt):
+
+| Lane | Checks | Time | Est. model cost |
+| --- | ---: | ---: | ---: |
+| Vanilla | 6/6 | 10.930s | $0.002171 |
+| + Anchor Browser | 6/6 | 26.424s | $0.004011 |
+
+Three actual Anchor Chromium inspections returned HTTP 200 and DOM/CSS from the rendered Kanban. Equal independent correctness; the extra module increased latency and model spend in this single run. The live partner evidence endpoint confirmed Anchor observed (3 successful operations), bringing the verified partner count to six.
 
 ## 5. Partner evidence and reproduction
 
@@ -61,11 +70,11 @@ The challenger attempted the live inspection but the provider returned HTTP 401.
 - Mastra: workflow-completed events from real paired executions.
 - Firecrawl: real retrieval/tool results in the documentation studies.
 - Supermemory: real indexing, recall, search and save events from the warm seeded fixture.
-- Anchor Browser: configured but failed live verification (HTTP 401).
+- Anchor Browser: direct CDP sessions successfully inspected the live rendered preview; earlier 401 and 403 failures remain public.
 - Sentry, WorkOS, Instabox, Composio: optional code paths, unconfigured in production; no claim of successful live use.
 
 Open [Harness Lab](https://harness-lab-plum.vercel.app/), choose a seeded task, keep the model equal, enable just one module, select Daytona and the appropriate memory mode, then run the comparison. In Experiment options, isolate one module to repeat a three-pair study. Evolution selects candidates from the small approved list and tests the champion on a separate unseen task.
 
-Five public A/B pairs plus three Evolution pairs = 16 actual isolated lane runs. Total observed estimated model cost $0.079683 (not a final bill).
+The initial five public A/B pairs and three Evolution pairs produced 16 lane runs ($0.079683 estimated model cost). Two additional Anchor retest pairs produced four more lane runs, one failed integration verification and one successful. Across these 20 lane runs, observed estimated model cost was $0.092792 (not a final bill).
 
-Run `npm run typecheck` and `npm test` for source validation. 95 tests passed. The grader source is public; this is an honest controlled demonstration, not a tamper-proof benchmark.
+Run `npm run typecheck` and `npm test` for source validation. 99 contract and unit tests passed. The grader source is public; this is an honest controlled demonstration, not a tamper-proof benchmark.

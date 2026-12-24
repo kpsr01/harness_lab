@@ -8,16 +8,16 @@
 - **Frontend:** Vercel
 - **Convex deployment:** https://colorful-narwhal-887.convex.cloud
 - **Components:** none
-- **Partner stack:** convex, firecrawl, daytona, mastra, supermemory
+- **Partner stack:** convex, firecrawl, daytona, mastra, supermemory, anchorbrowser
 - **Convex features:** schema, tables, indexes, queries, protected mutations, internal mutations, scheduled functions, realtime queries
 - **Auth:** Other (signed anonymous visitor sessions for judges; protected operational routes remain separate; optional WorkOS unconfigured)
 - **AI models:** claude-sonnet-5-6, claude-opus-5-6, claude-haiku-5-5, gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, gemini-helium, gemini-4-neon, gemini-3.8-flash (via @earendil-works/pi-ai; Anthropic claude-haiku-5-5 verified live post-upgrade; OpenAI and Gemini server keys unconfigured, BYOK validated without live paid calls)
 - **Started:** 2026-12-24T06:57:41Z
-- **Last updated:** 2026-12-24T17:30:59Z
+- **Last updated:** 2026-12-24T18:17:00Z
 
 ## Partner evidence
 
-The stack above identifies the five publicly observed integrations. The evidence endpoint distinguishes an installed or configured adapter from a successful operation.
+The stack above identifies the six publicly observed integrations. The evidence endpoint distinguishes an installed or configured adapter from a successful operation.
 
 - **Convex:** persisted tasks, harness versions, paired runs, reactive event streams, scheduled leases, independently recorded grades, and durable Evolution orchestration. Public production queries and the published study returned successfully (`convex/schema.ts`, `convex/experiments.ts`, `convex/evolution.ts`, `src/components/HarnessLabApp.tsx`).
 - **Firecrawl:** real scrape/search from the Firecrawl-only controlled external-spec runs; see the linked benchmark table below (`src/lib/partners/firecrawl.ts`, `src/lib/agent/pi-runner.ts`).
@@ -25,9 +25,9 @@ The stack above identifies the five publicly observed integrations. The evidence
 - **Mastra:** real paired-run orchestration outside the Pi core; public workflow-completed adapter events, including controlled runs (`src/lib/partners/mastra.ts`, `src/lib/worker/experiment-worker.ts`).
 - **Supermemory:** isolated project memory; verified live indexing/recall of three labeled synthetic ADRs, an actual one-hit search and note write in a [single-module warm comparison](https://harness-lab-plum.vercel.app/?experiment=j57dwrwbsy7vaw17p4sct0hbn18mpxnk). Synthetic prior-session fixture, not a live previous-agent-session transfer (`src/lib/partners/supermemory.ts`, `src/lib/partners/prior-memory.ts`, `src/lib/worker/experiment-worker.ts`, `src/lib/agent/pi-runner.ts`).
 
-Additional source-wired adapters (not counted as publicly working integrations):
+- **Anchor Browser:** three successful real Chromium DOM/CSS inspections in a [direct CDP comparison](https://harness-lab-plum.vercel.app/?experiment=j57cmezs6939xpf5vmgxe7wrg58mppkt), after earlier HTTP 401/403 failures. Uses ordinary Anchor cloud browser sessions, not the hosted code-execution API (`src/lib/partners/anchorbrowser.ts`, `src/lib/partners/anchor-cdp.ts`).
 
-- **Anchor Browser:** a controlled visual-debugging run attempted real DOM inspection and returned HTTP 401; the key-presence flag is not verification. No further attempts with rejected credentials (`src/lib/partners/anchorbrowser.ts`, `src/app/api/preview/[runId]/route.ts`).
+Additional source-wired adapters (not counted as publicly working integrations):
 - **WorkOS:** optional AuthKit operator login with allowlist; unconfigured in production (`src/lib/partners/workos.ts`, `src/app/api/auth/workos/login/route.ts`).
 - **Sentry:** optional redacted error capture, unconfigured in production (`src/lib/partners/sentry.ts`, `src/instrumentation.ts`).
 - **Instabox:** optional alternate VM adapter, unconfigured in production (`src/lib/partners/instabox.ts`).
@@ -84,3 +84,6 @@ Ran controlled seeded studies in production on `c5aa13e` with Claude Haiku 5.5, 
 - Five public A/B pairs plus three study pairs (16 lane runs), total observed estimated model spend $0.079683 excluding partners and sandbox charges. 95/95 tests and typecheck passed.
 
 See [judge evidence and demo links](docs/JUDGE_EVIDENCE.md) for each public comparison, published study, frozen snapshots, evaluator versions and reproduction instructions.
+
+### 2026-12-24 - 30aac25 and DOM code mode
+Replaced the hosted Anchor Code Execution API with a native CDP WebSocket transport using ordinary cloud browser sessions. Earlier recorded 401 and 403 failures remain public. The subsequent production [Anchor-only comparison](https://harness-lab-plum.vercel.app/?experiment=j57cmezs6939xpf5vmgxe7wrg58mppkt) completed three successful Anchor DOM/CSS operations (HTTP 200, real rendered Kanban), both lanes 6/6 checks. Baseline 10.930s / $0.002171 vs +Anchor 26.424s / $0.004011 estimated model cost. No correctness or speed improvement in that single pair; integration verified. The readiness evidence endpoint independently returned Anchor observed, three successful operations. Added an optional DOM code mode for the same isolated preview (both lanes keep Anchor enabled; one config value changes); the model returns compact JSON from a JavaScript program executing only in the remote Chromium page, with subsequent network requests blocked, strict preview CSP, timeout, size limits and cleanup. Normal mode retains the fixed DOM snapshot. Code mode tests are contract tests until a live comparison is recorded.

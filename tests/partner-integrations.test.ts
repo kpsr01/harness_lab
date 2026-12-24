@@ -23,6 +23,7 @@ describe("Anchor Browser documented direct CDP session flow", () => {
     const opened = vi.fn();
     const closed = vi.fn();
     const failNav = {value:false};
+    const codeAllowed = {value:true};
     let url: string;
     class FakeSocket extends EventTarget {
       constructor(endpoint: string) {super(); opened(endpoint); queueMicrotask(()=>this.dispatchEvent(new Event("open")));}
@@ -36,10 +37,10 @@ describe("Anchor Browser documented direct CDP session flow", () => {
           url = cmd.params.url;
           result = failNav.value ? {errorText:"private-capability"} : {};
           this.dispatchEvent(new MessageEvent("message",{data:JSON.stringify({
-            method:"Network.responseReceived",sessionId:"target-1",params:{type:"Document",response:{url,status:200}}
+            method:"Network.responseReceived",sessionId:"target-1",params:{type:"Document",response:{url,status:200,headers:codeAllowed.value ? {"content-security-policy":"default-src 'none'; connect-src 'none'; sandbox allow-scripts"} : {}}}
           })}));
         } else if (cmd.method === "Runtime.evaluate") {
-          result = {result:{value:cmd.params.expression.includes("location.href") ? {href:url,ready:"complete"} : snapshot}};
+          result = {result:{value:cmd.params.expression.includes("location.href") ? {href:url,ready:"complete"} : cmd.params.expression.includes("JSON.stringify(output") ? JSON.stringify({visible:2,token:"private"}) : snapshot}};
         }
         this.dispatchEvent(new MessageEvent("message",{data:JSON.stringify({id:cmd.id,result})}));
       }
@@ -50,7 +51,7 @@ describe("Anchor Browser documented direct CDP session flow", () => {
       .mockResolvedValueOnce(Response.json({ data: { id: "session-1", cdp_url: cdpUrl } }))
       .mockResolvedValueOnce(Response.json({ data: { status: "done" } }));
     vi.stubGlobal("fetch", mockFetch);
-    return { commands, opened, closed, failNav, mockFetch };
+    return { commands, opened, closed, failNav, codeAllowed, mockFetch };
   }
 
   it("uses native CDP, read-only DOM inspection and deletes the session", async () => {
@@ -91,6 +92,30 @@ describe("Anchor Browser documented direct CDP session flow", () => {
     await expect(inspectUrlWithAnchorBrowser({url:"https://example.org/preview",task:"inspect"}))
       .rejects.toThrow("CDP connection failed");
     expect(opened).not.toHaveBeenCalled();
+    expect(mockFetch.mock.calls[1][1].method).toBe("DELETE");
+  });
+
+  it("runs a bounded browser program only in the sandboxed preview and blocks network", async () => {
+    const {commands, mockFetch} = setup();
+    const result = await inspectUrlWithAnchorBrowser({
+      url:"https://example.org/api/preview/42?token=private",task:"DOM code",
+      code:"return {visible:document.querySelectorAll('button').length};",
+    });
+    expect(commands.find(c=>c.method==="Network.setBlockedURLs")?.params).toEqual({urls:["*"]});
+    const command=commands.filter(c=>c.method==="Runtime.evaluate").at(-1);
+    expect(command?.params.expression).toContain("document.querySelectorAll('button')");
+    expect(command?.params.timeout).toBe(8000);
+    expect(result.summary).toContain("visible");
+    expect(result.summary).not.toContain("private");
+    expect(mockFetch.mock.calls[1][1].method).toBe("DELETE");
+  });
+  it("rejects code for other URLs and unsandboxed previews", async () => {
+    const {commands, mockFetch, codeAllowed}=setup();
+    await expect(inspectUrlWithAnchorBrowser({url:"https://example.org/other",task:"code",code:"return 1"})).rejects.toThrow("requires this run");
+    expect(mockFetch).not.toHaveBeenCalled();
+    codeAllowed.value=false;
+    await expect(inspectUrlWithAnchorBrowser({url:"https://example.org/api/preview/42",task:"code",code:"return 1"})).rejects.toThrow("page inspection failed");
+    expect(commands.some(c=>c.method==="Network.setBlockedURLs")).toBe(false);
     expect(mockFetch.mock.calls[1][1].method).toBe("DELETE");
   });
 
