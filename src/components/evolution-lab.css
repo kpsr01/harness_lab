@@ -34,12 +34,39 @@
 
 .evo-metric-caption{font-size:10px;margin:0 0 5px;text-align:right;color:var(--lab-muted)}
 
-/* Match the compact comparison workspace. */
-.evo-shell{padding:clamp(20px,4vw,48px) clamp(16px,4vw,52px) 24px;background:#f3f3ed}
-.evo-wrap{max-width:1100px}
-.demo-evo-head{display:block;margin:0 0 20px;padding:0}
-.demo-evo-head h1{font-size:clamp(34px,4.5vw,60px);margin:8px 0;line-height:1.02}
-.demo-evo-head h1 br{display:none}.demo-evo-head h1 em{margin-left:.24em}.demo-evo-head p{margin:0;font-size:15px;max-width:720px}
-.evo-config-grid{gap:14px}.evo-card{background:#fffefa;border-radius:13px;padding:18px}.evo-section-head{margin-bottom:12px}.evo-section-head h2{font-size:21px;margin:0}
-.evo-form{gap:10px}.evo-module-list{gap:6px;max-height:270px}.evo-module{padding:9px}.evo-card .evo-inline{margin-top:8px}.evo-budget .evo-footnote{margin:9px 0}.evo-budget .evo-launch{margin-top:9px}.evo-authorization{padding:9px;font-size:12px}
-@media(max-width:760px){.demo-evo-head h1{font-size:36px}.evo-card{padding:15px}.evo-budget-form{grid-template-columns:1fr 1fr}.demo-evo-head h1 em{margin-left:0}.demo-evo-head h1 br{display:block}}
+/* Same instrument surfaces as Compare. */
+.evo-shell { padding:clamp(26px,4vw,50px) clamp(18px,5vw,52px) 28px; background:var(--bg-canvas); color-scheme:dark; }
+.evo-wrap { max-width:var(--instrument-width); }
+.demo-evo-head { display:block; margin:0 0 24px; padding:0; }
+.demo-evo-head h1 { font-size:clamp(42px,5.8vw,73px); margin:0 0 13px; line-height:1.02; letter-spacing:-.065em; }
+.demo-evo-head p { margin:0; font-size:16px; max-width:680px; }
+.evo-config-grid { gap:14px; }
+.evo-card { background:var(--bg-surface); border:1px solid var(--border-strong); border-radius:var(--radius-lg); padding:20px; }
+.evo-section-head { margin-bottom:14px; padding-bottom:12px; }
+.evo-section-head h2 { font-size:21px; margin:0; }
+.evo-section-head>svg { color:var(--text-muted); }
+.evo-form { gap:12px; }
+.evo-form select,.evo-form input[type=number] { border-color:var(--border-strong); background:var(--bg-canvas); color:var(--text-primary); }
+.evo-module-list { gap:6px; max-height:270px; }
+.evo-module { padding:10px; border-color:var(--border-subtle); background:var(--bg-canvas); }
+.evo-module.selected,.evo-objective label.selected { border-color:var(--accent-primary); background:var(--lab-b-soft); }
+.evo-module input,.evo-objective input,.evo-authorization input { accent-color:var(--accent-primary); }
+.evo-inline { color:var(--accent-primary); }
+.evo-card .evo-inline { margin-top:8px; }
+.evo-budget .evo-footnote { margin:10px 0; }
+.evo-budget .evo-launch { margin-top:10px; }
+.evo-authorization { padding:10px; font-size:12px; background:var(--bg-canvas); border-color:var(--border-strong); color:var(--text-primary); }
+.evo-notice,.evo-costbar,.evo-guest { background:var(--bg-surface); border-color:var(--border-strong); color:var(--text-primary); }
+.evo-costbar small,.evo-costbar .evo-kicker { color:var(--text-muted); }
+.evo-secondary { background:var(--bg-elevated); border-color:var(--border-strong); color:var(--text-primary); }
+.evo-secondary:hover { background:var(--bg-hover); }
+.evo-node,.evo-champion,.evo-proposal,.evo-chart-empty,.evo-guest-steps article { background:var(--bg-canvas); border-color:var(--border-strong); }
+.evo-node-icon,.evo-badge,.evo-generation-status { background:var(--bg-elevated); color:var(--text-secondary); }
+.evo-generation { border-color:var(--border-strong); }.evo-generation:after { border-color:var(--border-strong); }
+.evo-champion { border-color:var(--accent-primary); }
+.evo-holdout { border-color:var(--border-strong); }
+.evo-segment button[aria-pressed=true] { background:var(--lab-b-soft); color:var(--accent-primary); }
+.evo-plot text { fill:var(--text-secondary); }
+.evo-legend .control { background:var(--lab-a); }.evo-legend .variant { background:var(--lab-b); }.evo-legend .frontier {border-color:var(--text-muted); }
+.evo-kicker { text-transform:none; letter-spacing:0; }
+@media(max-width:760px) { .demo-evo-head h1 { font-size:42px; }.demo-evo-head p{font-size:14px;}.evo-card{padding:15px;}.evo-budget-form{grid-template-columns:1fr 1fr;} }

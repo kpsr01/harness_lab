@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowRight, ArrowUpRight, Check, ChevronDown, FlaskConical,
+  ArrowRight, ArrowUpRight, Check, ChevronDown,
   GitFork, Play, Plus, Settings2, ShieldCheck, Terminal,
 } from "lucide-react";
 import { useState } from "react";
@@ -60,9 +60,9 @@ function score(run: LiveRunDoc | null | undefined) {
 function LaneBlueprint({ harness, role, children }: { harness: HarnessConfig; role: "baseline" | "challenger"; children?: React.ReactNode }) {
   const model = PROVIDER_MODELS[harness.model.provider]?.find(m => m.id === harness.model.modelId)?.label ?? harness.model.modelId;
   return <article className={`demo-lane demo-${role}`}>
-    <div className="demo-lane-heading"><div className="demo-lane-letter">{role === "baseline" ? "A" : "B"}</div><div><h2>{role === "baseline" ? "Baseline" : "Challenger"}</h2><p>{role === "baseline" ? "The control" : "Add capabilities"}</p></div><span className="demo-model">{model}</span></div>
-    <div className="demo-core"><Terminal size={15}/><span>Pi core</span>{["read","write","edit","bash"].map(tool => <code key={tool}>{tool}</code>)}</div>
-    {role === "baseline" ? <div className="demo-vanilla">{harness.enabledModules.length ? harness.enabledModules.map(id => <span key={id} className="demo-module selected"><Check size={13}/> {moduleTitle(id)}</span>) : <><span className="demo-empty-dot"/><span>Vanilla harness. No extra modules.</span></>}</div> : children}
+    <div className="demo-lane-heading"><div className="demo-lane-letter">{role === "baseline" ? "A" : "B"}</div><div><h2>{role === "baseline" ? "Baseline" : "Challenger"}</h2><p>{role === "baseline" ? "Control harness" : "Your modified harness"}</p></div><span className="demo-model">{model}</span></div>
+    <div className="demo-core"><span className="demo-core-icon"><Terminal size={19}/></span><div><strong>Pi agent core</strong><div className="demo-tool-list">{["read","write","edit","bash"].map(tool => <code key={tool}>{tool}</code>)}</div></div></div>
+    {role === "baseline" ? <div className="demo-vanilla">{harness.enabledModules.length ? harness.enabledModules.map(id => <span key={id} className="demo-module selected"><Check size={13}/> {moduleTitle(id)}</span>) : <><span className="demo-empty-dot"/><span>No additional capabilities</span></>}</div> : children}
   </article>;
 }
 
@@ -117,12 +117,12 @@ export function ExperimentArena({
   return <main id="main-content" className="demo-arena">
     <div className="demo-wrap">
       <header className="demo-head">
-        <div><div className="demo-kicker"><FlaskConical size={15}/> CODING AGENT LAB</div><h1>Same task. <em>Different harness.</em></h1><p>Give two coding agents the same task. Add tools to one and see what changes.</p></div>
-        {latest && <button className="demo-replay" onClick={() => onOpenExperiment(latest._id)}><span className="demo-replay-icon"><Play size={17} fill="currentColor"/></span><span><strong>Watch a real comparison</strong><small>{score(latest.baselineRun)} → {score(latest.challengerRun)} checks passed · recorded</small></span><ArrowUpRight size={15}/></button>}
+        <div><h1>Build a better<br className="demo-title-break"/> coding agent<span className="demo-title-period">.</span></h1><p>Same task, two harnesses. Change the tools, watch them run, measure what actually improves.</p></div>
+        {latest && <button className="demo-replay" onClick={() => onOpenExperiment(latest._id)}><span className="demo-replay-top"><span>Recorded experiment</span><ArrowUpRight size={16}/></span><span className="demo-replay-metrics"><strong>{score(latest.baselineRun)}</strong><ArrowRight size={20}/><strong>{score(latest.challengerRun)}</strong><span>checks<br/>passed</span></span><span className="demo-replay-bottom"><Play size={13} fill="currentColor"/> Watch the real run</span></button>}
       </header>
       <section className="demo-workbench" aria-label="Build a comparison">
         <div className="demo-task">
-          <div className="demo-task-field"><label htmlFor="demo-task">Choose a task</label><select id="demo-task" value={selectedTaskSlug} onChange={e => onChooseTask(e.target.value)} disabled={loading || launching}>
+          <div className="demo-task-field"><label htmlFor="demo-task"><span className="demo-index">01</span> Pick a task</label><select id="demo-task" value={selectedTaskSlug} onChange={e => onChooseTask(e.target.value)} disabled={loading || launching}>
             {loading && <option value={selectedTaskSlug}>Loading challenges…</option>}
             {!loading && tasks.length===0 && <option value={selectedTaskSlug}>No challenges available</option>}
             {tasks.map(t => <option key={t.slug} value={t.slug}>{taskTitle(t)}</option>)}
@@ -130,10 +130,11 @@ export function ExperimentArena({
           </select><p>{activeTask ? CHALLENGE_COPY[activeTask.slug]?.description ?? activeTask.description : loading ? "Loading experiment definitions." : "Choose a seeded task or configure your own."}</p></div>
           <div className="demo-task-meta"><span><GitFork size={14}/> Same starting files</span><span><ShieldCheck size={14}/> Independent checks</span><button onClick={onModelKeys} className="demo-link"><Settings2 size={14}/> Models &amp; API keys</button></div>
         </div>
+        <div className="demo-split" aria-hidden="true"><span/><span className="demo-split-label"><GitFork size={13}/> Identical starting snapshot</span><span/></div>
         <div className="demo-lanes">
           <LaneBlueprint harness={baseline} role="baseline" />
           <LaneBlueprint harness={challenger} role="challenger">
-            <div className="demo-modules"><div className="demo-module-label"><span>Optional modules <b>{challenger.enabledModules.length}</b></span><button className="demo-link" onClick={() => setAllModules(v=>!v)} aria-expanded={allModules}>{allModules ? "Show less" : "All modules"} <ChevronDown size={13}/></button></div><div className="demo-chips">{visible.map(m => {
+            <div className="demo-modules"><div className="demo-module-label"><span>Add modules <b>{challenger.enabledModules.length} active</b></span><button className="demo-link" onClick={() => setAllModules(v=>!v)} aria-expanded={allModules}>{allModules ? "Show less" : "All modules"} <ChevronDown size={13}/></button></div><div className="demo-chips">{visible.map(m => {
               const selected = challenger.enabledModules.includes(m.id);
               const configured = available.some(a=>a.id===m.id);
               return <button type="button" key={m.id} title={configured ? m.effectSummary : "Provider not configured"} aria-pressed={selected} className={`demo-module ${selected ? "selected" : ""}`} disabled={!configured && !selected} onClick={() => onToggleModule(m.id)}>{selected ? <Check size={13}/> : <Plus size={13}/>} {m.shortLabel}</button>;
@@ -151,7 +152,7 @@ export function ExperimentArena({
           <div className="demo-isolate"><label htmlFor="isolate-module">Isolate one module</label><select id="isolate-module" value={isolatedModule??""} onChange={e=>{if(e.target.value)onIsolateModule(e.target.value as ModuleId);}}><option value="">Choose module</option>{available.map(m=><option key={m.id} value={m.id}>{m.shortLabel}</option>)}</select>{isolatedModule&&<button className="demo-link" disabled={!canLaunch} onClick={onStudy}>Run 3-pair study <ArrowRight size={14}/></button>}</div>
         </div>}
       </section>
-      <footer className="demo-footer"><span>Powered by Convex · Pi · Daytona</span><div><button className="demo-link" onClick={onConfigure}>Advanced setup</button><button className="demo-link" onClick={onPartners}>Integrations ({ready}/{partners.length||"—"}) <ArrowUpRight size={13}/></button></div></footer>
+      <footer className="demo-footer"><span>Built with Convex, Pi and Daytona.</span><div><button className="demo-link" onClick={onConfigure}>Advanced setup</button><button className="demo-link" onClick={onPartners}>Integrations ({ready}/{partners.length||"—"}) <ArrowUpRight size={13}/></button></div></footer>
     </div>
   </main>;
 
@@ -172,14 +173,18 @@ export function ExperimentScorecard({ baseline, challenger, running, replay, leg
   return (
     <section className="research-scorecard" aria-label="Experiment results">
       <div className="research-scorehead"><div><span className="research-label">{replay ? "Recorded replay" : running ? "Live observation" : "Experiment record"}</span><h2>{outcome}</h2></div><span className={`research-score-status ${running ? "running" : ""}`}>{running && <span className="research-dot" />}{running ? "Streaming evidence" : "Single-run observation"}</span></div>
-      <div className="research-metric-table" aria-label="Measured comparison">
-        <div className="research-comparison-head"><span>Harness</span><span>Checks passed</span><span>Elapsed</span><span>Model cost est.</span></div>
-        {lanes.map((lane) => <div key={lane.ab} className={`research-comparison-row research-row-${lane.ab.toLowerCase()}`}>
-          <span><span className={`research-proof-ab research-${lane.ab.toLowerCase()}`}>{lane.ab}</span><span>{lane.name}<small>{lane.run?.status ?? "waiting"}</small></span></span>
-          <span data-metric="Checks passed"><strong>{score(lane.run)}</strong>{lane.run?.status==="completed"&&hasCompleteGrade(lane.run.evaluation)&&<span className="demo-score-track" aria-hidden="true"><i style={{width:`${Math.min(100,Math.max(0,lane.run.evaluation.passedChecks/lane.run.evaluation.totalChecks*100))}%`}}/></span>}</span>
-          <span data-metric="Elapsed"><strong>{lane.run?.metrics.elapsedMs != null ? `${(lane.run.metrics.elapsedMs / 1000).toFixed(1)}s` : "—"}</strong></span>
-          <span data-metric="Model cost">{lane.run?.metrics.estimatedCostUsd == null ? "—" : `$${lane.run.metrics.estimatedCostUsd.toFixed(4)}`}</span>
-        </div>)}
+      <div className="result-lanes" aria-label="Measured comparison">
+        {lanes.map((lane) => {
+          const evaluation = lane.run?.evaluation;
+          const valid = lane.run?.status === "completed" && hasCompleteGrade(evaluation);
+          const fraction = valid ? Math.min(1,Math.max(0,evaluation!.passedChecks / evaluation!.totalChecks)) : 0;
+          return <article key={lane.ab} className={`result-lane result-lane-${lane.ab.toLowerCase()}`}>
+            <header><span className="result-letter">{lane.ab}</span><strong>{lane.name}</strong><small>{lane.run?.status ?? "waiting"}</small></header>
+            <div className="result-primary"><strong>{score(lane.run)}</strong><span>checks passed</span></div>
+            <div className="result-track" aria-hidden="true"><i style={{transform:`scaleX(${fraction})`}}/></div>
+            <div className="result-metrics"><div><small>Elapsed time</small><strong>{lane.run?.metrics.elapsedMs != null ? `${(lane.run.metrics.elapsedMs / 1000).toFixed(1)}s` : "—"}</strong></div><div><small>Model cost (est.)</small><strong>{lane.run?.metrics.estimatedCostUsd == null ? "—" : `$${lane.run.metrics.estimatedCostUsd.toFixed(4)}`}</strong></div></div>
+          </article>;
+        })}
       </div>
 
     </section>
