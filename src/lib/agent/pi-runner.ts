@@ -776,7 +776,7 @@ function buildOptionalModuleTools(options: {
           );
           emit({
             kind: "browser",
-            title: `Anchor Browser: ${targetUrl}`,
+            title: `Anchor Browser: ${result.url}`,
             detail: result.summary.slice(0, 1000),
             toolName: "browser_inspect",
           });

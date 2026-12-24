@@ -14,42 +14,93 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Anchor Browser documented session flow", () => {
-  it("inspects the actual DOM and cleans up the browser session", async () => {
+describe("Anchor Browser documented direct CDP session flow", () => {
+  const endpoint = "wss://connect.anchorbrowser.io/?sessionId=private-capability";
+  const snapshot = { title: "Example", interactiveElements: [{ text: "High", clipped: true }] };
+  function setup(cdpUrl = endpoint) {
     vi.stubEnv("ANCHORBROWSER_API_KEY", "test-credential");
-    const snapshot = { title: "Example", interactiveElements: [{ text: "High", clipped: true }] };
+    const commands: Array<{id:number; method:string; params:any;sessionId?:string}> = [];
+    const opened = vi.fn();
+    const closed = vi.fn();
+    const failNav = {value:false};
+    let url: string;
+    class FakeSocket extends EventTarget {
+      constructor(endpoint: string) {super(); opened(endpoint); queueMicrotask(()=>this.dispatchEvent(new Event("open")));}
+      send(data: string) {
+        const cmd = JSON.parse(data);
+        commands.push(cmd);
+        let result: unknown = {};
+        if (cmd.method === "Target.getTargets") result = {targetInfos:[{type:"page",targetId:"page-1"}]};
+        else if (cmd.method === "Target.attachToTarget") result = {sessionId:"target-1"};
+        else if (cmd.method === "Page.navigate") {
+          url = cmd.params.url;
+          result = failNav.value ? {errorText:"private-capability"} : {};
+          this.dispatchEvent(new MessageEvent("message",{data:JSON.stringify({
+            method:"Network.responseReceived",sessionId:"target-1",params:{type:"Document",response:{url,status:200}}
+          })}));
+        } else if (cmd.method === "Runtime.evaluate") {
+          result = {result:{value:cmd.params.expression.includes("location.href") ? {href:url,ready:"complete"} : snapshot}};
+        }
+        this.dispatchEvent(new MessageEvent("message",{data:JSON.stringify({id:cmd.id,result})}));
+      }
+      close(){closed();this.dispatchEvent(new Event("close"));}
+    }
+    vi.stubGlobal("WebSocket",FakeSocket);
     const mockFetch = vi.fn()
-      .mockResolvedValueOnce(Response.json({ data: { id: "session-1" } }))
-      .mockResolvedValueOnce(Response.json({ success: true, output: JSON.stringify(snapshot) }))
+      .mockResolvedValueOnce(Response.json({ data: { id: "session-1", cdp_url: cdpUrl } }))
       .mockResolvedValueOnce(Response.json({ data: { status: "done" } }));
     vi.stubGlobal("fetch", mockFetch);
+    return { commands, opened, closed, failNav, mockFetch };
+  }
+
+  it("uses native CDP, read-only DOM inspection and deletes the session", async () => {
+    const {commands, closed, opened, mockFetch} = setup();
     const result = await inspectUrlWithAnchorBrowser({
       url: "https://example.org/api/preview/42?token=private",
       task: "inspect CSS",
       viewportWidth: 390, viewportHeight: 844,
     });
     expect(result.url).toBe("https://example.org/api/preview/42");
-    expect(JSON.parse(result.summary)).toEqual(snapshot);
+    expect(JSON.parse(result.summary)).toMatchObject(snapshot);
+    expect(JSON.stringify(result)).not.toContain("private-capability");
+    expect(JSON.stringify(result)).not.toContain("session-1");
     expect(mockFetch.mock.calls[0][0]).toBe("https://api.anchorbrowser.io/v1/sessions");
-    expect(mockFetch.mock.calls[1][0]).toContain("/tools/execute-code?sessionId=session-1");
-    const snippet = JSON.parse(mockFetch.mock.calls[1][1].body).code;
-    expect(snippet).toContain("getComputedStyle");
-    expect(snippet).toContain("setViewportSize({ width: 390, height: 844 })");
-    expect(snippet).not.toContain("inspect CSS");
-    expect(mockFetch.mock.calls[2][1].method).toBe("DELETE");
+    expect(opened).toHaveBeenCalledWith(endpoint);
+    expect(commands.find(c=>c.method==="Page.navigate")?.params.url).toBe("https://example.org/api/preview/42?token=private");
+    expect(commands.find(c=>c.method==="Emulation.setDeviceMetricsOverride")?.params).toMatchObject({width:390,height:844});
+    const expression = commands.filter(c=>c.method==="Runtime.evaluate").at(-1)?.params.expression;
+    expect(expression).toContain("getComputedStyle");
+    expect(expression).not.toContain("inspect CSS");
+    expect(mockFetch.mock.calls[1][0]).toContain("/sessions/session-1");
+    expect(mockFetch.mock.calls[1][1].method).toBe("DELETE");
+    expect(closed).toHaveBeenCalled();
+    expect(mockFetch.mock.calls).toHaveLength(2);
   });
 
-  it("cleans up after an inspection error and never emits false success", async () => {
-    vi.stubEnv("ANCHORBROWSER_API_KEY", "test-credential");
-    const mockFetch = vi.fn()
-      .mockResolvedValueOnce(Response.json({ data: { id: "session-2" } }))
-      .mockResolvedValueOnce(Response.json({ success: false, error: "bad" }))
-      .mockResolvedValueOnce(Response.json({ data: { status: "done" } }));
-    vi.stubGlobal("fetch", mockFetch);
-    await expect(inspectUrlWithAnchorBrowser({
-      url: "https://example.org/preview", task: "inspect",
-    })).rejects.toThrow("could not inspect");
-    expect(mockFetch.mock.calls[2][1].method).toBe("DELETE");
+  it("cleans up and never exposes raw CDP errors", async () => {
+    const {failNav, closed, mockFetch} = setup();
+    failNav.value=true;
+    await expect(inspectUrlWithAnchorBrowser({url:"https://example.org/preview",task:"inspect"}))
+      .rejects.toThrow(/^Anchor Browser page inspection failed\.$/);
+    expect(mockFetch.mock.calls[1][1].method).toBe("DELETE");
+    expect(closed).toHaveBeenCalled();
+  });
+
+  it("rejects a non-Anchor websocket and still ends the allocated session", async () => {
+    const {opened, mockFetch} = setup("wss://untrusted.example.com/?secret=private");
+    await expect(inspectUrlWithAnchorBrowser({url:"https://example.org/preview",task:"inspect"}))
+      .rejects.toThrow("CDP connection failed");
+    expect(opened).not.toHaveBeenCalled();
+    expect(mockFetch.mock.calls[1][1].method).toBe("DELETE");
+  });
+
+  it("does not retry a denied session; reports a known account restriction", async () => {
+    const {opened, mockFetch} = setup();
+    mockFetch.mockReset().mockResolvedValue(Response.json({error:"User is locked"}, {status:403}));
+    await expect(inspectUrlWithAnchorBrowser({url:"https://example.org/preview",task:"inspect"}))
+      .rejects.toThrow("session creation failed (HTTP 403). Account is locked.");
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(opened).not.toHaveBeenCalled();
   });
 });
 
