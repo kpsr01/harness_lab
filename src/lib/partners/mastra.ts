@@ -102,11 +102,15 @@ export function synthesizeExperimentComparison(params: {
   }
 
   const headline =
-    winner === "challenger"
-      ? `Challenger led by ${scoreDelta >= 0 ? "+" : ""}${Math.round(scoreDelta * 100)}% verified score (${elapsedMsDelta <= 0 ? `${Math.abs(elapsedMsDelta)}ms faster` : `${elapsedMsDelta}ms slower`}).`
-      : winner === "baseline"
-        ? `Baseline outperformed Challenger by ${Math.round(Math.abs(scoreDelta) * 100)}% verified score.`
-        : "Baseline and Challenger tied on verified correctness.";
+    scoreDelta > 0
+      ? `Challenger led by +${Math.round(scoreDelta * 100)}% verified score (${elapsedMsDelta <= 0 ? `${Math.abs(elapsedMsDelta)}ms faster` : `${elapsedMsDelta}ms slower`}).`
+      : scoreDelta < 0
+        ? `Baseline outperformed Challenger by +${Math.round(Math.abs(scoreDelta) * 100)}% verified score.`
+        : winner === "challenger"
+          ? `Tied on verified score (${Math.round(chalScore * 100)}%); Challenger finished ${Math.abs(elapsedMsDelta)}ms faster.`
+          : winner === "baseline"
+            ? `Tied on verified score (${Math.round(baseScore * 100)}%); Baseline finished ${Math.abs(elapsedMsDelta)}ms faster.`
+            : `Baseline and Challenger tied on verified correctness (${Math.round(baseScore * 100)}%).`;
 
   const caveat = params.multiVariableWarning
     ? "Single-run observation with multiple changed variables; run repeated trials isolating one variable before drawing causal conclusions."

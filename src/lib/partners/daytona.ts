@@ -8,8 +8,6 @@ import type {
   SandboxSession,
 } from "./sandbox";
 
-const REMOTE_WORKSPACE = "/workspace";
-
 async function collectLocalFiles(
   root: string,
   prefix = "",
@@ -37,7 +35,7 @@ export function isDaytonaConfigured(): boolean {
 export class DaytonaSandboxSession implements SandboxSession {
   readonly id: string;
   readonly backend = "daytona" as const;
-  readonly workspaceRoot = REMOTE_WORKSPACE;
+  readonly workspaceRoot: string;
   readonly previewUrl?: string;
 
   private readonly daytona: Daytona;
@@ -48,14 +46,28 @@ export class DaytonaSandboxSession implements SandboxSession {
   private constructor(
     daytona: Daytona,
     sandbox: Sandbox,
+    workspaceRoot: string,
     baselineContents: Map<string, string>,
     previewUrl?: string,
   ) {
     this.daytona = daytona;
     this.sandbox = sandbox;
     this.id = sandbox.id;
+    this.workspaceRoot = workspaceRoot;
     this.baselineContents = baselineContents;
     this.previewUrl = previewUrl;
+  }
+
+  private static async ensureRemoteDir(
+    sandbox: Sandbox,
+    dirPath: string,
+  ): Promise<void> {
+    const parts = dirPath.split("/").filter(Boolean);
+    let curr = "";
+    for (const part of parts) {
+      curr += `/${part}`;
+      await sandbox.fs.createFolder(curr, "755").catch(() => {});
+    }
   }
 
   static async create(options: SandboxCreateOptions): Promise<DaytonaSandboxSession> {
@@ -82,14 +94,21 @@ export class DaytonaSandboxSession implements SandboxSession {
       autoStopInterval: 15,
     });
 
-    await sandbox.process.executeCommand(`mkdir -p ${REMOTE_WORKSPACE}`);
+    const baseWorkDir = (await sandbox.getWorkDir().catch(() => undefined)) || "/home/daytona";
+    const workspaceRoot = path.posix.join(baseWorkDir, "harness-workspace");
+    await DaytonaSandboxSession.ensureRemoteDir(sandbox, workspaceRoot);
 
     const files = await collectLocalFiles(options.sourceWorkspaceDir);
     const baselineContents = new Map<string, string>();
+    const createdDirs = new Set<string>([workspaceRoot]);
+
     for (const file of files) {
-      const remotePath = `${REMOTE_WORKSPACE}/${file.rel}`;
+      const remotePath = path.posix.join(workspaceRoot, file.rel);
       const remoteDir = path.posix.dirname(remotePath);
-      await sandbox.process.executeCommand(`mkdir -p "${remoteDir}"`);
+      if (!createdDirs.has(remoteDir)) {
+        await DaytonaSandboxSession.ensureRemoteDir(sandbox, remoteDir);
+        createdDirs.add(remoteDir);
+      }
       await sandbox.fs.uploadFile(file.content, remotePath);
       baselineContents.set(file.rel, file.content.toString("utf8"));
     }
@@ -104,15 +123,21 @@ export class DaytonaSandboxSession implements SandboxSession {
       }
     }
 
-    return new DaytonaSandboxSession(daytona, sandbox, baselineContents, previewUrl);
+    return new DaytonaSandboxSession(
+      daytona,
+      sandbox,
+      workspaceRoot,
+      baselineContents,
+      previewUrl,
+    );
   }
 
   private remotePath(relativePath: string): string {
     const cleaned = relativePath.replace(/^\/+/, "");
-    const normalized = path.posix.normalize(`${REMOTE_WORKSPACE}/${cleaned}`);
+    const normalized = path.posix.normalize(`${this.workspaceRoot}/${cleaned}`);
     if (
-      normalized !== REMOTE_WORKSPACE &&
-      !normalized.startsWith(`${REMOTE_WORKSPACE}/`)
+      normalized !== this.workspaceRoot &&
+      !normalized.startsWith(`${this.workspaceRoot}/`)
     ) {
       throw new Error(`Path escapes Daytona workspace: ${relativePath}`);
     }
@@ -127,7 +152,9 @@ export class DaytonaSandboxSession implements SandboxSession {
   async writeFile(relativePath: string, content: string): Promise<void> {
     const target = this.remotePath(relativePath);
     const dir = path.posix.dirname(target);
-    await this.sandbox.process.executeCommand(`mkdir -p "${dir}"`);
+    if (dir !== this.workspaceRoot) {
+      await DaytonaSandboxSession.ensureRemoteDir(this.sandbox, dir);
+    }
     await this.sandbox.fs.uploadFile(Buffer.from(content, "utf8"), target);
   }
 
@@ -146,12 +173,66 @@ export class DaytonaSandboxSession implements SandboxSession {
 
   async exec(command: string, timeoutMs = 30_000): Promise<ExecResult> {
     const started = Date.now();
+    const timeoutSec = Math.max(5, Math.ceil(timeoutMs / 1000));
     const res = await this.sandbox.process.executeCommand(
       command,
-      REMOTE_WORKSPACE,
-      undefined,
-      Math.max(5, Math.ceil(timeoutMs / 1000)),
+      this.workspaceRoot,
+      { SHELL: "/bin/sh" },
+      timeoutSec,
     );
+
+    // Some Daytona images have /etc/passwd shell set to /usr/bin/zsh which may not exist.
+    // Fall back to executing via Node's child_process.spawnSync("/bin/sh", ...) through codeRun.
+    if (
+      res.exitCode !== 0 &&
+      typeof res.result === "string" &&
+      /fork\/exec .*zsh: no such file or directory/i.test(res.result)
+    ) {
+      const runnerCode = `
+const { spawnSync } = require("node:child_process");
+const r = spawnSync("/bin/sh", ["-c", ${JSON.stringify(command)}], {
+  cwd: ${JSON.stringify(this.workspaceRoot)},
+  encoding: "utf8",
+  timeout: ${timeoutMs},
+});
+console.log(JSON.stringify({
+  exitCode: typeof r.status === "number" ? r.status : 1,
+  stdout: r.stdout || "",
+  stderr: r.stderr || (r.error ? r.error.message : ""),
+  timedOut: Boolean(r.signal === "SIGTERM"),
+}));
+`;
+      const codeRes = await this.sandbox.process.codeRun(
+        runnerCode,
+        undefined,
+        timeoutSec,
+      );
+      try {
+        const lines = (codeRes.result ?? "").trim().split("\n");
+        const parsed = JSON.parse(lines[lines.length - 1] ?? "{}") as {
+          exitCode?: number;
+          stdout?: string;
+          stderr?: string;
+          timedOut?: boolean;
+        };
+        return {
+          exitCode: parsed.exitCode ?? codeRes.exitCode ?? 1,
+          stdout: parsed.stdout ?? "",
+          stderr: parsed.stderr ?? "",
+          timedOut: Boolean(parsed.timedOut),
+          durationMs: Date.now() - started,
+        };
+      } catch {
+        return {
+          exitCode: codeRes.exitCode ?? 1,
+          stdout: codeRes.result ?? "",
+          stderr: "",
+          timedOut: false,
+          durationMs: Date.now() - started,
+        };
+      }
+    }
+
     return {
       exitCode: res.exitCode,
       stdout: res.result ?? "",
@@ -162,13 +243,35 @@ export class DaytonaSandboxSession implements SandboxSession {
   }
 
   async listFiles(): Promise<string[]> {
-    const res = await this.sandbox.process.executeCommand(
-      `find ${REMOTE_WORKSPACE} -maxdepth 5 -type f ! -path '*/node_modules/*' ! -path '*/.git/*' | sed 's|^${REMOTE_WORKSPACE}/||' | sort`,
-    );
-    return (res.result ?? "")
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const entries = await this.sandbox.fs.listFiles(this.workspaceRoot, {
+      depth: 5,
+    });
+    const prefix = this.workspaceRoot.endsWith("/")
+      ? this.workspaceRoot
+      : `${this.workspaceRoot}/`;
+    const files: string[] = [];
+
+    for (const entry of entries) {
+      if (entry.isDir) continue;
+      const fullPath =
+        (entry as { path?: string }).path ??
+        path.posix.join(this.workspaceRoot, entry.name);
+      const rel = fullPath.startsWith(prefix)
+        ? fullPath.slice(prefix.length)
+        : entry.name;
+      if (
+        !rel ||
+        rel.startsWith("node_modules/") ||
+        rel.includes("/node_modules/") ||
+        rel.startsWith(".git/") ||
+        rel.includes("/.git/")
+      ) {
+        continue;
+      }
+      files.push(rel);
+    }
+
+    return Array.from(new Set(files)).sort();
   }
 
   async getDiffSummary(): Promise<FileDiffSummary> {
