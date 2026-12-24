@@ -33,6 +33,8 @@ import { useEventArchive } from "@/components/useEventArchive";
 import { HarnessXRay } from "@/components/HarnessXRay";
 import type { TrialProposal } from "@/lib/analysis/trace-xray";
 import { ExperimentDebrief } from "@/components/ExperimentDebrief";
+import { SponsorReceipts } from "@/components/SponsorProof";
+import { createSponsorLab, type SponsorLabId } from "@/lib/modules/sponsor-labs";
 import { ExperimentArena, ExperimentScorecard, moduleTitle } from "@/components/ExperimentArena";
 import { hasCompleteGrade } from "@/lib/grader/validity";
 import { buildAblationPair, summarizeAblationTrials } from "@/lib/modules/ablation";
@@ -351,6 +353,20 @@ export function HarnessLabApp() {
           : "sequential",
       }));
     }
+  };
+
+  const loadSponsorLab = (id:SponsorLabId) => {
+    const lab=createSponsorLab(id);
+    setSelectedTaskSlug(lab.task);
+    setMemorySourceId("");
+    setMemoryMode(lab.memoryMode);
+    setSandboxBackend("daytona");
+    setIsolatedModule(null);
+    setBaseline(lab.baseline);
+    setChallenger(lab.challenger);
+    setBannerError(null);
+    setStep(0);
+    if (typeof window!=="undefined") window.setTimeout(()=>document.querySelector(".demo-workbench")?.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}),50);
   };
 
   const updateBaselineModel = (patch: Partial<HarnessConfig["model"]>) => {
@@ -676,7 +692,7 @@ export function HarnessLabApp() {
           onChooseTask={(slug) => { handleSelectTask(slug); if(slug==="custom")setStep(1); }} onToggleModule={(id) => toggleModule("challenger", id)}
           onIsolateModule={isolateModule} onLaunch={handleLaunchLive} onConfigure={() => setStep(1)} onModelKeys={() => setStep(2)}
           onOpenExperiment={(id) => { setStudy(null); openExperiment(id, undefined, true); }}
-          onPartners={() => setShowPartners(true)}
+          onPartners={() => setShowPartners(true)} onSponsorLab={loadSponsorLab}
         />
       </>}
       {step === 6 && <EvolutionLab tasks={tasks} partners={partners} providers={providers} authenticated={canRun} workerConfigured={session.workerConfigured} onHome={goHome} onOpenExperiment={openExperiment} initialStudyId={evolutionId} onStudyNavigate={id=>setEvolutionId(id||undefined)} recordedEvidence={(recentExperiments??[]).find(e=>e.runMode==="live"&&e.status==="completed"&&e.baselineRun&&e.challengerRun) as unknown as import("@/components/ExperimentArena").ArenaExperiment|undefined} />}
@@ -1343,6 +1359,8 @@ export function HarnessLabApp() {
           {liveState===undefined&&<div className="panel-card" role="status">Loading experiment evidence…</div>}
           {liveState&&<>
           <ExperimentScorecard baseline={(liveState?.baselineRun as LiveRunDoc | null) ?? null} challenger={(liveState?.challengerRun as LiveRunDoc | null) ?? null} running={isRunning} replay={viewingReplay || liveState?.experiment.runMode === "replay"} legacyReplay={liveState?.experiment.runMode === "replay"} />
+
+          <SponsorReceipts key={activeExperimentId ?? "none"} baseline={(liveState?.baselineRun as LiveRunDoc|null)??null} challenger={(liveState?.challengerRun as LiveRunDoc|null)??null} baselineEvents={archive.baselineEvents} challengerEvents={archive.challengerEvents} legacyReplay={liveState.experiment.runMode==="replay"} running={isRunning}/>
 
           {/* SIDE-BY-SIDE LIVE UI & SANDBOX DIFF */}
           {liveState && <SideBySideUiPreview

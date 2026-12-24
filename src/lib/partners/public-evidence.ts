@@ -29,7 +29,7 @@ const partnerTools = {
 // Only worker-produced event kinds and adapter-specific completion labels are
 // accepted here. Agent prose, enabled module lists, and replay/tool starts
 // never establish success. Never copy raw event detail into public readiness.
-function eventOutcome(event: PublicEvent): { partner: PartnerId; ok: boolean } | undefined {
+export function eventOutcome(event: PublicEvent): { partner: PartnerId; ok: boolean } | undefined {
   if (event.kind === "lifecycle" && event.title === "Mastra paired workflow completed") return { partner: "mastra", ok: true };
   if (event.kind === "lifecycle" && event.title === "Mastra paired workflow failed") return { partner: "mastra", ok: false };
   if (event.kind === "lifecycle" && event.title === "daytona sandbox provisioned") return { partner: "daytona", ok: true };
