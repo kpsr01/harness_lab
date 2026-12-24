@@ -4,7 +4,7 @@ import {
   getModelProviderReadiness,
   getPartnerReadinessList,
 } from "@/lib/partners/readiness";
-import { getActiveExperimentCount } from "@/lib/worker/experiment-worker";
+import { getActiveExperimentCount } from "@/lib/worker/state";
 
 export const dynamic = "force-dynamic";
 

@@ -1,5 +1,3 @@
-import { agentTask, createAnchorbrowserClient } from "anchorbrowser";
-
 export interface BrowserInspectionResult {
   url: string;
   sessionId: string;
@@ -12,7 +10,8 @@ export function isAnchorBrowserConfigured(): boolean {
 
 /**
  * Anchor Browser adapter for headless browser inspection and visual debugging
- * using anchorbrowser@1.0.0 (`agentTask` + `createAnchorbrowserClient`).
+ * using lazy-loaded anchorbrowser@1.0.0 so serverless routes do not load
+ * playwright-core unless Anchor Browser is actively invoked.
  */
 export async function inspectUrlWithAnchorBrowser(params: {
   url: string;
@@ -25,6 +24,7 @@ export async function inspectUrlWithAnchorBrowser(params: {
     );
   }
 
+  const { agentTask, createAnchorbrowserClient } = await import("anchorbrowser");
   const client = createAnchorbrowserClient({
     headers: { "anchor-api-key": apiKey },
   });

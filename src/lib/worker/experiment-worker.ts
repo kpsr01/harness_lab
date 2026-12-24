@@ -22,8 +22,14 @@ import type {
   SandboxBackend,
 } from "@/lib/types/harness";
 
-const MAX_CONCURRENT_EXPERIMENTS = 2;
-const activeControllers = new Map<string, AbortController>();
+import {
+  activeControllers,
+  cancelRunningExperiment,
+  getActiveExperimentCount,
+  MAX_CONCURRENT_EXPERIMENTS,
+} from "./state";
+
+export { cancelRunningExperiment, getActiveExperimentCount };
 
 function getConvexClient(): ConvexHttpClient {
   const url = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -70,17 +76,6 @@ async function createSandbox(
   });
 }
 
-export function cancelRunningExperiment(experimentId: string): boolean {
-  const controller = activeControllers.get(experimentId);
-  if (!controller) return false;
-  controller.abort();
-  return true;
-}
-
-export function getActiveExperimentCount(): number {
-  return activeControllers.size;
-}
-
 export interface LaunchExperimentInput {
   title?: string;
   taskSlug: string;
@@ -94,6 +89,7 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
   experimentId: Id<"experiments">;
   baselineRunId: Id<"runs">;
   challengerRunId: Id<"runs">;
+  runPromise: Promise<void>;
 }> {
   if (activeControllers.size >= MAX_CONCURRENT_EXPERIMENTS) {
     throw new Error(
@@ -192,7 +188,7 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
   const controller = new AbortController();
   activeControllers.set(created.experimentId, controller);
 
-  void executePairedRunsInBackground({
+  const runPromise = executePairedRunsInBackground({
     convex,
     experimentId: created.experimentId,
     baselineRunId: created.baselineRunId,
@@ -205,7 +201,7 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     controller,
   });
 
-  return created;
+  return { ...created, runPromise };
 }
 
 async function executeSingleAgentRun(params: {

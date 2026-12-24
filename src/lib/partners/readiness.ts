@@ -1,27 +1,23 @@
 import type { ModelProvider, PartnerReadiness } from "@/lib/types/harness";
-import { isAnchorBrowserConfigured } from "./anchorbrowser";
-import { isComposioConfigured } from "./composio";
-import { isDaytonaConfigured } from "./daytona";
-import { isFirecrawlConfigured } from "./firecrawl";
-import { isInstaboxConfigured } from "./instabox";
-import { isRevylConfigured } from "./revyl";
-import { isSentryConfigured } from "./sentry";
-import { isSupermemoryConfigured } from "./supermemory";
+
+function hasEnv(name: string): boolean {
+  return Boolean(process.env[name]?.trim());
+}
 
 function missingVars(vars: string[]): string[] {
-  return vars.filter((v) => !process.env[v]?.trim());
+  return vars.filter((v) => !hasEnv(v));
 }
 
 export function getPartnerReadinessList(): PartnerReadiness[] {
-  const convexConfigured = Boolean(process.env.NEXT_PUBLIC_CONVEX_URL?.trim());
-  const daytonaConfigured = isDaytonaConfigured();
-  const supermemoryConfigured = isSupermemoryConfigured();
-  const anchorConfigured = isAnchorBrowserConfigured();
-  const firecrawlConfigured = isFirecrawlConfigured();
-  const composioConfigured = isComposioConfigured();
-  const revylConfigured = isRevylConfigured();
-  const instaboxConfigured = isInstaboxConfigured();
-  const sentryConfigured = isSentryConfigured();
+  const convexConfigured = hasEnv("NEXT_PUBLIC_CONVEX_URL");
+  const daytonaConfigured = hasEnv("DAYTONA_API_KEY");
+  const supermemoryConfigured = hasEnv("SUPERMEMORY_API_KEY");
+  const anchorConfigured = hasEnv("ANCHORBROWSER_API_KEY");
+  const firecrawlConfigured = hasEnv("FIRECRAWL_API_KEY");
+  const composioConfigured = hasEnv("COMPOSIO_API_KEY");
+  const revylConfigured = hasEnv("REVYL_API_KEY");
+  const instaboxConfigured = hasEnv("INSTABOX_API_KEY");
+  const sentryConfigured = hasEnv("SENTRY_DSN") || hasEnv("NEXT_PUBLIC_SENTRY_DSN");
 
   return [
     {
@@ -133,24 +129,21 @@ export function getModelProviderReadiness(): Record<
 > {
   return {
     anthropic: {
-      configured: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
+      configured: hasEnv("ANTHROPIC_API_KEY"),
       envVar: "ANTHROPIC_API_KEY",
     },
     openai: {
-      configured: Boolean(process.env.OPENAI_API_KEY?.trim()),
+      configured: hasEnv("OPENAI_API_KEY"),
       envVar: "OPENAI_API_KEY",
     },
     google: {
-      configured: Boolean(
-        process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim(),
-      ),
+      configured: hasEnv("GEMINI_API_KEY") || hasEnv("GOOGLE_API_KEY"),
       envVar: "GEMINI_API_KEY",
     },
     "openai-compatible": {
-      configured: Boolean(
-        process.env.OPENAI_COMPATIBLE_API_KEY?.trim() &&
-          process.env.OPENAI_COMPATIBLE_BASE_URL?.trim(),
-      ),
+      configured:
+        hasEnv("OPENAI_COMPATIBLE_API_KEY") &&
+        hasEnv("OPENAI_COMPATIBLE_BASE_URL"),
       envVar: "OPENAI_COMPATIBLE_API_KEY",
     },
   };

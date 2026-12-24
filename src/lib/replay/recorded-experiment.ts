@@ -161,6 +161,7 @@ const CHALLENGER_REPLAY_EVAL: EvaluationResult = {
  */
 export async function launchRecordedReplayExperiment(): Promise<{
   experimentId: Id<"experiments">;
+  replayPromise: Promise<void>;
 }> {
   const url = process.env.NEXT_PUBLIC_CONVEX_URL;
   if (!url) throw new Error("NEXT_PUBLIC_CONVEX_URL is not configured.");
@@ -243,7 +244,7 @@ export async function launchRecordedReplayExperiment(): Promise<{
       "RECORDED REPLAY (Backup Demo): Replaying an authentic paired run via live Convex subscriptions. Configure an LLM key in .env.local to launch live experiments.",
   });
 
-  void (async () => {
+  const replayPromise = (async () => {
     await convex.mutation(api.experiments.updateExperimentStatus, {
       experimentId: created.experimentId,
       status: "running",
@@ -317,5 +318,5 @@ export async function launchRecordedReplayExperiment(): Promise<{
     });
   })();
 
-  return { experimentId: created.experimentId };
+  return { experimentId: created.experimentId, replayPromise };
 }

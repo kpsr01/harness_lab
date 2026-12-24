@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { launchRecordedReplayExperiment } from "@/lib/replay/recorded-experiment";
 import { captureRedactedError } from "@/lib/partners/sentry";
 import type {
@@ -9,6 +9,7 @@ import type {
 import { launchLiveExperiment } from "@/lib/worker/experiment-worker";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
   try {
@@ -24,6 +25,9 @@ export async function POST(request: Request) {
 
     if (body.mode === "replay") {
       const replay = await launchRecordedReplayExperiment();
+      after(async () => {
+        await replay.replayPromise;
+      });
       return NextResponse.json({
         experimentId: replay.experimentId,
         mode: "replay",
@@ -44,6 +48,10 @@ export async function POST(request: Request) {
       challenger: body.challenger,
       sandboxBackend: body.sandboxBackend ?? "local-isolated",
       memoryMode: body.memoryMode ?? "cold",
+    });
+
+    after(async () => {
+      await created.runPromise;
     });
 
     return NextResponse.json({

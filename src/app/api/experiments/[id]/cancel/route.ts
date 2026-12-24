@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { cancelRunningExperiment } from "@/lib/worker/experiment-worker";
+import { cancelRunningExperiment } from "@/lib/worker/state";
 
 export const dynamic = "force-dynamic";
 
