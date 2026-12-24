@@ -106,6 +106,8 @@ export function EvolutionLab({ tasks, partners, providers, authenticated, worker
   const [error,setError] = useState("");
   const [copied,setCopied] = useState(false);
   const [authorize,setAuthorize] = useState(false);
+  const [advanced,setAdvanced] = useState(false);
+  const [allModules,setAllModules] = useState(false);
   const eligibleTasks = tasks.filter(t=>["react-kanban-bugfix","billing-idempotency-regression","config-resolution-navigation","queue-recovery-holdout"].includes(t.slug));
   const trainingTasks = eligibleTasks.filter(t=>t.slug!=="queue-recovery-holdout");
   const readyModules = useMemo(()=>MODULE_LIST.filter(m=>m.id!=="supermemory" && (!m.partnerId || partners.some(p=>p.id===m.partnerId && p.configured))),[partners]);
@@ -182,20 +184,9 @@ export function EvolutionLab({ tasks, partners, providers, authenticated, worker
   const canLaunch=workerConfigured && partners.some(p=>p.id==="daytona" && p.configured) && Boolean(selectedModel) && !!serverProviders.length && training!==holdout && trainingTasks.some(t=>t.slug===training) && eligibleTasks.some(t=>t.slug===holdout) && chosen.length<=5 && rounds<=chosen.length && rounds>0 && rounds<=5 && Number.isInteger(rounds) && budget>=.04*(rounds+1) && budget<=15;
   return <main className="evo-shell">
     <div className="evo-wrap">
-      <button className="evo-inline" onClick={onHome}>← Experiment arena</button>
-      <header className="evo-hero"><div><span className="evo-kicker"><Microscope size={16}/> HARNESS LAB / EXPERIMENT 02</span><h1>Evolve the harness.<br/><em>Not the model.</em></h1><p>Grow a coding agent through controlled mutations. Measure each new capability against the incumbent, preserve the winner, and test the final design on a different task.</p></div><aside className="evo-method"><span className="evo-kicker">The scientific method</span><ol><li><span>01</span> Same starting snapshot & model</li><li><span>02</span> One module mutation per round</li><li><span>03</span> Independent grading, bounded spend</li><li><span>04</span> Final held-out comparison</li></ol></aside></header>
+      <header className="evo-hero demo-evo-head"><div><span className="evo-kicker"><GitBranch size={15}/> HARNESS EVOLUTION</span><h1>Evolve the harness.<br/><em>Keep what works.</em></h1><p>Test one extra module at a time. Keep better harnesses, then validate on a fresh task.</p></div></header>
       {!authenticated && !study && <div className="evo-notice"><Activity size={20}/><div><strong>Preparing your guest session</strong><p>No sign-in or access token is needed. Design your study while the session initializes.</p></div></div>}
       {error && <div role="alert" className="evo-error"><CircleAlert size={18}/>{error}</div>}
-      {!study && <section className="evo-guest">
-        <header><div><span className="evo-kicker">How this lab works · no model calls</span><h2>What evolves, exactly?</h2></div><ShieldCheck size={24}/></header>
-        <div className="evo-guest-steps">
-          <article><span>01</span><GitBranch size={23}/><h3>Fork the incumbent</h3><p>Begin with Pi core. Add one approved module according to measured bottlenecks; keep the model and starting files fixed.</p></article>
-          <article><span>02</span><Activity size={23}/><h3>Run both harnesses</h3><p>Daytona isolates each run, Convex persists the evidence, and the grader checks the actual resulting code.</p></article>
-          <article><span>03</span><ShieldCheck size={23}/><h3>Retain or reject</h3><p>Never trade away an already passing check. Reserve a separate final task for the champion vs original root.</p></article>
-        </div>
-        <footer>{recordedEvidence ? <><div><strong>See the actual comparison engine</strong><p>{recordedEvidence.title} · recorded live A/B evidence, not an Evolution study.</p></div><button className="research-primary" onClick={()=>onOpenExperiment(recordedEvidence._id)}>Inspect recorded pair <ArrowRight size={14}/></button></>:<p className="evo-footnote">The walkthrough describes the implemented protocol, not a measured study. No sample scores are generated.</p>}</footer>
-      </section>}
-
       {!study && publicStudies.length>0 && <section className="evo-card evo-history"><header className="evo-section-head"><div><span className="evo-kicker">Actual measured evidence</span><h2>Published Evolution studies</h2></div></header>{publicStudies.map(s=><button key={s._id} className="evo-history-row" onClick={()=>navigate(s._id)}><span><strong>{eligibleTasks.find(t=>t.slug===s.trainingTaskSlug)?.title??s.trainingTaskSlug}</strong><small>{s.rounds} mutations planned · {s.objective} · {new Date(s.createdAt).toLocaleDateString()}</small></span><span className="evo-badge">Published</span><ArrowRight size={16}/></button>)}</section>}
       {study ? <>
         <section className="evo-costbar"><div><span className="evo-kicker"><Activity size={14}/> Study {study._id.slice(-7)}</span><h2>{label(study.status)}</h2></div><div><small>Reserved budget</small><strong>{money(study.reservedUsd)} / {money(study.budgetUsd)}</strong><progress value={study.reservedUsd} max={study.budgetUsd}/></div><div><small>Objective</small><strong>{label(study.objective)}</strong><small>Independent paired comparisons</small></div><div className="evo-actions">{active && ownedStudy && <button className="evo-secondary" disabled={busy} onClick={cancel}><Square size={13}/> Stop</button>}{ownedStudy && study.status==="completed" && !study.publishedAt && <button className="evo-secondary" disabled={busy} onClick={publish}>Publish summary</button>}<button className="evo-secondary" onClick={copy}><Copy size={13}/> {copied?"Copied":"Copy study link"}</button><button className="evo-secondary" onClick={()=>navigate("")}><Plus size={13}/> New study</button></div></section>
@@ -204,24 +195,26 @@ export function EvolutionLab({ tasks, partners, providers, authenticated, worker
         <div className="evo-results"><Lineage study={study} onOpenExperiment={onOpenExperiment}/><Frontier trials={study.trials??[]}/></div>
       </>: <div className="evo-config-grid">
         <section className="evo-card">
-          <header className="evo-section-head"><div><span className="evo-kicker">01 / Controlled variables</span><h2>Study design</h2></div><FlaskConical size={22}/></header>
+          <header className="evo-section-head"><div><h2>Choose tasks</h2></div><FlaskConical size={22}/></header>
           <div className="evo-form">
-            <label>Training task<select value={training} onChange={e=>setTraining(e.target.value)}>{trainingTasks.map(t=><option key={t.slug} value={t.slug}>{t.title}</option>)}</select><small>Each mutation is evaluated on the same snapshot; observations guide the next approved module.</small></label>
-            <label>Holdout task<select value={holdout} onChange={e=>setHoldout(e.target.value)}>{eligibleTasks.map(t=><option key={t.slug} value={t.slug} disabled={t.slug===training}>{t.title}</option>)}</select><small>Never influences the selection process.</small></label>
-            <label>Server model provider<select value={selectedProvider} onChange={e=>{setProvider(e.target.value as ModelProvider);setModel("");}}>{(serverProviders.length?serverProviders:["anthropic"]).map(p=><option key={p} value={p}>{p}</option>)}</select></label>
-            <label>Fixed model<select value={selectedModel??""} onChange={e=>setModel(e.target.value)}>{modelOptions.map(m=><option key={m.id} value={m.id}>{m.label}</option>)}</select><small>Evolution uses server-configured keys, not personal BYOK.</small></label>
+            <label>Training task<select value={training} onChange={e=>setTraining(e.target.value)}>{trainingTasks.map(t=><option key={t.slug} value={t.slug}>{t.title}</option>)}</select></label>
+            <label>Holdout task<select value={holdout} onChange={e=>setHoldout(e.target.value)}>{eligibleTasks.map(t=><option key={t.slug} value={t.slug} disabled={t.slug===training}>{t.title}</option>)}</select></label>
+            <button className="evo-inline" type="button" onClick={()=>setAdvanced(v=>!v)} aria-expanded={advanced}>{advanced?"Hide":"Change"} model &amp; objective <ArrowRight size={13}/></button>
+            {advanced && <>            <label>Server model provider<select value={selectedProvider} onChange={e=>{setProvider(e.target.value as ModelProvider);setModel("");}}>{(serverProviders.length?serverProviders:["anthropic"]).map(p=><option key={p} value={p}>{p}</option>)}</select></label>
+            <label>Fixed model<select value={selectedModel??""} onChange={e=>setModel(e.target.value)}>{modelOptions.map(m=><option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
             <fieldset className="evo-objective"><legend>Selection objective</legend>{(["correctness","cost","latency"] as Objective[]).map(o=><label key={o} className={objective===o?"selected":""}><input type="radio" name="objective" value={o} checked={objective===o} onChange={()=>setObjective(o)}/><strong>{o}</strong></label>)}</fieldset>
+</>}
           </div>
         </section>
         <section className="evo-card">
-          <header className="evo-section-head"><div><span className="evo-kicker">02 / Mutation library</span><h2>Choose the search space</h2></div><GitBranch size={22}/></header>
-          <div className="evo-module-list">{MODULE_LIST.filter(m=>m.id!=="supermemory").map(m=>{const ready=readyModules.some(r=>r.id===m.id);return <label key={m.id} className={`evo-module ${chosen.includes(m.id)?"selected":""}`}><input type="checkbox" checked={chosen.includes(m.id)} disabled={!ready||(!chosen.includes(m.id)&&chosen.length>=5)} onChange={e=>setModules(v=>e.target.checked?[...v,m.id]:v.filter(id=>id!==m.id))}/><div><strong>{m.name}</strong><small>{m.effectSummary}</small></div>{!ready&&<span className="evo-badge">Not configured</span>}</label>})}</div>
+          <header className="evo-section-head"><div><h2>Choose modules</h2></div><GitBranch size={22}/></header>
+          <div className="evo-module-list">{MODULE_LIST.filter(m=>m.id!=="supermemory"&&(allModules||chosen.includes(m.id)||["code_search","verification_loop","diff_inspector","plan_mode"].includes(m.id))).map(m=>{const ready=readyModules.some(r=>r.id===m.id);return <label key={m.id} className={`evo-module ${chosen.includes(m.id)?"selected":""}`}><input type="checkbox" checked={chosen.includes(m.id)} disabled={!ready||(!chosen.includes(m.id)&&chosen.length>=5)} onChange={e=>setModules(v=>e.target.checked?[...v,m.id]:v.filter(id=>id!==m.id))}/><div><strong>{m.name}</strong><small>{m.effectSummary}</small></div>{!ready&&<span className="evo-badge">Not configured</span>}</label>})}</div>
+          <button className="evo-inline" onClick={()=>setAllModules(v=>!v)} aria-expanded={allModules}>{allModules?"Show less":"All modules"} <ArrowRight size={13}/></button>
         </section>
         <section className="evo-card evo-budget">
-          <header className="evo-section-head"><div><span className="evo-kicker">03 / Budget guardrail</span><h2>Run only what you authorize</h2></div><ShieldCheck size={22}/></header>
+          <header className="evo-section-head"><div><h2>Run study</h2></div><ShieldCheck size={22}/></header>
           <div className="evo-form evo-budget-form"><label>Maximum mutation rounds<input type="number" min="1" max={Math.min(5,chosen.length)} step="1" value={rounds} onChange={e=>setRounds(Number(e.target.value))}/></label><label>Study model cost cap (USD)<input type="number" min=".2" max="15" step=".1" value={budget} onChange={e=>setBudget(Number(e.target.value))}/></label></div>
-          <div className="evo-plan"><div><small>Planned sandbox runs (up to)</small><strong>{2*(rounds+1)}</strong></div><div><small>Per-run model allowance</small><strong>{money(perRunCap)}</strong></div><div><small>Final independent challenge</small><strong>1 pair</strong></div></div>
-          <p className="evo-footnote">The reserved model-cost cap is not a sandbox/provider invoice. Latency and cost objectives must preserve every passing check and improve the selected metric by at least 10% at equal correctness.</p>
+          <p className="evo-footnote">{2*(rounds+1)} planned sandbox runs · includes a final held-out pair. Estimated model cost excludes sandbox and partner charges.</p>
           {authenticated&&<label className="evo-authorization"><input type="checkbox" checked={authorize} onChange={e=>setAuthorize(e.target.checked)}/> I authorize up to {money(budget)} in estimated model spend plus sandbox and partner charges.</label>}
           <button className="research-primary evo-launch" disabled={busy||!authenticated||!canLaunch||!authorize} onClick={launch}>{busy?"Starting…":authenticated?<><FlaskConical size={16}/> Launch evolution study <ArrowRight size={16}/></>:<><Activity size={16}/> Preparing guest session…</>}</button>
           {authenticated&&!canLaunch&&<p className="evo-footnote">Choose two distinct seeded tasks, a configured worker and server model, and enough ready modules for the selected rounds.</p>}
