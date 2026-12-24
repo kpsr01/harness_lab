@@ -692,7 +692,7 @@ export function HarnessLabApp() {
           isolatedModule={isolatedModule} publishDemo={!memorySourceId && publishDemo} onPublishDemo={(publish) => { if (!memorySourceId) setPublishDemo(publish); }} onStudy={handleLaunchStudy}
           onChooseTask={(slug) => { handleSelectTask(slug); if(slug==="custom")setStep(1); }} onToggleModule={(id) => toggleModule("challenger", id)}
           onIsolateModule={isolateModule} onLaunch={handleLaunchLive} onConfigure={() => setStep(1)} onModelKeys={() => setStep(2)}
-          onOpenExperiment={(id) => { setStudy(null); openExperiment(id); }}
+          onOpenExperiment={(id) => { setStudy(null); openExperiment(id, undefined, true); }}
           onPartners={() => setShowPartners(true)}
         />
       </>}
@@ -1370,7 +1370,7 @@ export function HarnessLabApp() {
             baselineEvents={archive.baselineEvents}
             challengerEvents={archive.challengerEvents}
           />}
-          {!isRunning && <details className="demo-result-detail"><summary><Sparkles size={16}/> Comparison analysis</summary><div>          <ExperimentDebrief key={activeExperimentId ?? "none"} experimentId={activeExperimentId} readToken={privateReadToken} authenticated={canRun} state={completeLiveState ?? null} onEvidence={(id) => { setFocusedEvidenceId(id); setShowEvidence(true); window.setTimeout(()=>document.getElementById("harness-xray")?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 50); }} /></div></details>}
+          {!isRunning && liveState.experiment.runMode==="live" && <details className="demo-result-detail"><summary><Sparkles size={16}/> Comparison analysis</summary><div><ExperimentDebrief key={activeExperimentId ?? "none"} experimentId={activeExperimentId} readToken={privateReadToken} authenticated={canRun} state={completeLiveState ?? null} onEvidence={(id) => { setFocusedEvidenceId(id); setShowEvidence(true); window.setTimeout(()=>document.getElementById("harness-xray")?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 50); }} /></div></details>}
           {liveState&&<section className="panel-card" style={{padding:14}}><button type="button" className="btn btn-ghost" aria-expanded={showEvidence} onClick={()=>setShowEvidence(v=>!v)}>{showEvidence?<ChevronDown size={16}/>:<ChevronRight size={16}/>} <Sparkles size={15}/> Context & agent timeline</button>{showEvidence&&<>
           <ContextMicroscope key={activeExperimentId ?? "none"} baselineEvents={archive.baselineEvents} challengerEvents={archive.challengerEvents}/>
           <HarnessXRay key={activeExperimentId ?? "none"} baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null} challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null} baselineEvents={archive.baselineEvents} challengerEvents={archive.challengerEvents} runMode={viewingReplay || liveState?.experiment.runMode === "replay" ? "replay" : "live"} legacyReplay={liveState?.experiment.runMode === "replay"} focusedEvidenceId={focusedEvidenceId} active={isRunning} availableModules={MODULE_LIST.filter((module) => !module.partnerId || partnerMap.get(module.partnerId)?.configured).map((module) => module.id)} onPrepareTrial={canPrepareHistorical ? prepareHistoricalTrial : undefined} onPromote={canPrepareHistorical ? promoteHistorical : undefined} />

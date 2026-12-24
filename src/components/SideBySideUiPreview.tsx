@@ -608,7 +608,7 @@ export function SideBySideUiPreview({
     challengerRun?.status === "running" ||
     challengerRun?.status === "provisioning";
 
-  return (
+  const workspace = (
     <section className="panel-card" style={{ padding: 14 }}>
       <div
         style={{
@@ -733,4 +733,10 @@ export function SideBySideUiPreview({
       </div>
     </section>
   );
+  // Completed backend tasks should lead with the measured result; full code and
+  // terminal outputs are still available without taking over the first screen.
+  if (!hasRenderableUi && !isEitherRunning) {
+    return <details className="demo-result-detail"><summary><Code2 size={16}/> Code &amp; workspace</summary><div>{workspace}</div></details>;
+  }
+  return workspace;
 }
