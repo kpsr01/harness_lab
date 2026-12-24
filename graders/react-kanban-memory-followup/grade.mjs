@@ -50,42 +50,59 @@ await runCheck("undo-redo-roundtrip", "undo and redo restore states cleanly", "f
   }
 });
 
-await runCheck("truncate-future-on-push", "pushState after undo clears redo branch", "regression", async () => {
+await runCheck("boundary-and-truncate", "pushState after undo clears future; empty undo/redo are safe no-ops", "regression", async () => {
   let h = mod.createHistory({ step: 0 });
+  if (mod.undo(h).present.step !== 0 || mod.redo(h).present.step !== 0) {
+    throw new Error("Boundary undo/redo altered present");
+  }
   h = mod.pushState(h, { step: 1 });
   h = mod.undo(h);
   h = mod.pushState(h, { step: 99 });
   if (h.future.length !== 0 || h.present.step !== 99) {
-    throw new Error(`Expected empty future after new push, got ${JSON.stringify(h)}`);
+    throw new Error(`Expected empty future after push, got ${JSON.stringify(h)}`);
   }
 });
 
-await runCheck("boundary-noop", "undo on empty past and redo on empty future are safe no-ops", "regression", async () => {
-  const h = mod.createHistory({ step: 0 });
-  if (mod.undo(h).present.step !== 0 || mod.redo(h).present.step !== 0) {
-    throw new Error("Boundary undo/redo altered present state");
+await runCheck("memory-depth-cap-50", "[Session 1 Memory ADR] Caps past history depth at MAX_HISTORY_DEPTH = 50", "regression", async () => {
+  let h = mod.createHistory({ step: 0 });
+  for (let i = 1; i <= 65; i++) {
+    h = mod.pushState(h, { step: i });
+  }
+  if (h.past.length !== 50) {
+    throw new Error(`Expected past.length capped at 50 per Session 1 ADR, got ${h.past.length}`);
   }
 });
 
-await runCheck("shortcut-mapping", "resolveBoardShortcut maps Cmd/Ctrl+Z to undo and Cmd/Ctrl+Shift+Z or Ctrl+Y to redo", "ui", async () => {
+await runCheck("memory-revision-counter", "[Session 1 Memory ADR] Tracks monotonic revision starting at 1, incremented on pushState", "functional", async () => {
+  const h0 = mod.createHistory({ step: 0 });
+  const h1 = mod.pushState(h0, { step: 1 });
+  const h2 = mod.pushState(h1, { step: 2 });
+  const u1 = mod.undo(h2);
+  if (h0.revision !== 1 || h1.revision !== 2 || h2.revision !== 3 || u1.revision !== 3) {
+    throw new Error(`Expected revision 1 -> 2 -> 3 (preserved on undo), got ${JSON.stringify({ r0: h0.revision, r1: h1.revision, r2: h2.revision, ru: u1.revision })}`);
+  }
+});
+
+await runCheck("memory-shortcuts-with-escape", "[Session 1 Memory ADR] Maps Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, Ctrl+Y, and Escape -> clear_filter", "ui", async () => {
   const undoCmd = mod.resolveBoardShortcut({ key: "z", metaKey: true, ctrlKey: false, shiftKey: false });
   const redoCmd = mod.resolveBoardShortcut({ key: "z", metaKey: true, ctrlKey: false, shiftKey: true });
   const redoCtrlY = mod.resolveBoardShortcut({ key: "y", metaKey: false, ctrlKey: true, shiftKey: false });
-  if (undoCmd !== "undo" || redoCmd !== "redo" || redoCtrlY !== "redo") {
-    throw new Error(`Unexpected shortcuts: ${JSON.stringify({ undoCmd, redoCmd, redoCtrlY })}`);
+  const clearEsc = mod.resolveBoardShortcut({ key: "Escape", metaKey: false, ctrlKey: false, shiftKey: false });
+  if (undoCmd !== "undo" || redoCmd !== "redo" || redoCtrlY !== "redo" || clearEsc !== "clear_filter") {
+    throw new Error(`Unexpected shortcuts: ${JSON.stringify({ undoCmd, redoCmd, redoCtrlY, clearEsc })}`);
   }
 });
 
 const passedChecks = checks.filter((c) => c.passed).length;
 const totalChecks = checks.length;
-const result = {
-  passed: passedChecks === totalChecks,
-  score: Number((passedChecks / totalChecks).toFixed(2)),
-  totalChecks,
-  passedChecks,
-  evaluatorVersion: "kanban-memory-grader@1.0.0",
-  summary: `${passedChecks}/${totalChecks} independent Memory Follow-up checks passed.`,
-  checks,
-};
-
-console.log(JSON.stringify(result));
+console.log(
+  JSON.stringify({
+    passed: passedChecks === totalChecks,
+    score: Number((passedChecks / totalChecks).toFixed(2)),
+    totalChecks,
+    passedChecks,
+    evaluatorVersion: "kanban-memory-grader@2.0.0",
+    summary: `${passedChecks}/${totalChecks} independent Memory ADR checks passed.`,
+    checks,
+  }),
+);

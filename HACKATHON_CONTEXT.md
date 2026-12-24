@@ -75,15 +75,13 @@ Source of truth: `.agents/skills/buildbreak/references/partners.md`. Use these e
 
 ### Verified in Repository (Active Code/Config)
 - **`convex` (Convex):** Authoritative schema (`convex/schema.ts`), 12 indexes, queries/mutations (`convex/experiments.ts`), and live `useQuery` subscriptions (`src/components/HarnessLabApp.tsx`).
+- **`daytona` (Daytona):** `@daytonaio/sdk` isolated coding sandbox backend (`src/lib/partners/daytona.ts`) — verified live on Vercel.
 - **`mastra` (Mastra):** Active experiment preflight planning and comparative synthesis outside the Pi agent loop (`src/lib/partners/mastra.ts`).
+- **`supermemory` (Supermemory):** `supermemory` v5 namespace-isolated memory adapter & warm ADR seeding (`src/lib/partners/supermemory.ts`, `src/lib/worker/experiment-worker.ts`).
+- **`anchorbrowser` (Anchor Browser):** `anchorbrowser` v1 live Chromium inspection against `/api/preview/[runId]` (`src/lib/partners/anchorbrowser.ts`, `src/app/api/preview/[runId]/route.ts`).
+- **`firecrawl` (Firecrawl):** `@mendable/firecrawl-js` live JS-rendered docs scrape/search adapter (`src/lib/partners/firecrawl.ts`).
 
-### Wired Optional Adapters (Real SDKs in Source; Awaiting API Keys for Live Calls)
-- **`daytona` (Daytona):** `@daytonaio/sdk` sandbox & preview adapter (`src/lib/partners/daytona.ts`) — requires `DAYTONA_API_KEY`; falls back honestly to `local-isolated`.
-- **`supermemory` (Supermemory):** `supermemory` v5 namespace-isolated memory adapter (`src/lib/partners/supermemory.ts`) — requires `SUPERMEMORY_API_KEY`.
-- **`anchorbrowser` (Anchor Browser):** `anchorbrowser` v1 inspection adapter (`src/lib/partners/anchorbrowser.ts`) — requires `ANCHORBROWSER_API_KEY`.
-- **`firecrawl` (Firecrawl):** `@mendable/firecrawl-js` docs scrape/search adapter (`src/lib/partners/firecrawl.ts`) — requires `FIRECRAWL_API_KEY`.
-- **`composio` (Composio):** `@composio/core` read-only GitHub context adapter (`src/lib/partners/composio.ts`) — requires `COMPOSIO_API_KEY`.
-- **`revyl` (Revyl):** Checked-in `verify.config.ts` and visual verification adapter (`src/lib/partners/revyl.ts`) — requires `REVYL_API_KEY`.
+### Optional Unconfigured Adapters (Real SDKs in Source; Off Until Env Vars Are Set)
 - **`instabox` (Instabox):** Alternative VM backend calling `api.instabox.sh` (`src/lib/partners/instabox.ts`) — requires `INSTABOX_API_KEY`.
 - **`sentry` (Sentry):** `@sentry/nextjs` redacted error capture and partner tracing (`src/lib/partners/sentry.ts`) — requires `SENTRY_DSN`.
 

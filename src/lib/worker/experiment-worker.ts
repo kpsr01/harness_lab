@@ -18,6 +18,10 @@ import {
 } from "@/lib/partners/mastra";
 import type { SandboxSession } from "@/lib/partners/sandbox";
 import { captureRedactedError } from "@/lib/partners/sentry";
+import {
+  createSupermemoryAdapter,
+  isSupermemoryConfigured,
+} from "@/lib/partners/supermemory";
 import type {
   CustomTaskInput,
   EvaluationResult,
@@ -90,6 +94,7 @@ export interface LaunchExperimentInput {
   challenger: HarnessConfig;
   sandboxBackend: SandboxBackend;
   memoryMode: MemoryMode;
+  appOrigin?: string;
 }
 
 async function materializeCustomTask(customTask: CustomTaskInput): Promise<{
@@ -144,7 +149,7 @@ async function materializeCustomTask(customTask: CustomTaskInput): Promise<{
     evaluatorVersion: customTask.verifyCommand?.trim()
       ? "custom-command@1.0.0"
       : "custom-workspace@1.0.0",
-    recommendedModules: ["parallel_tools", "planning_scratchpad", "verification_loop"],
+    recommendedModules: ["plan_mode", "goal_mode", "parallel_tools", "verification_loop"],
   };
 
   return {
@@ -278,6 +283,8 @@ export async function launchLiveExperiment(input: LaunchExperimentInput): Promis
     baseline: input.baseline,
     challenger: input.challenger,
     sandboxBackend: input.sandboxBackend,
+    memoryMode: input.memoryMode,
+    appOrigin: input.appOrigin,
     multiVariableWarning: preflight.multiVariableWarning,
     controller,
     customVerifyCommand,
@@ -295,6 +302,8 @@ async function executeSingleAgentRun(params: {
   harness: HarnessConfig;
   task: TaskManifest;
   sandboxBackend: SandboxBackend;
+  memoryMode: MemoryMode;
+  appOrigin?: string;
   signal: AbortSignal;
   customVerifyCommand?: string;
 }): Promise<{ metrics: RunMetrics; evaluation?: EvaluationResult; failed: boolean }> {
@@ -302,6 +311,7 @@ async function executeSingleAgentRun(params: {
   const startedAt = Date.now();
   let seq = 0;
   let sandbox: SandboxSession | null = null;
+  const memoryNamespace = `exp:${experimentId}:${role}`;
 
   const pushEvent = async (ev: PiRunEventPayload) => {
     seq += 1;
@@ -375,14 +385,66 @@ async function executeSingleAgentRun(params: {
     };
 
     const initialUiSnapshot = await captureUiSnapshot();
+    const livePreviewUrl =
+      initialUiSnapshot && params.appOrigin
+        ? `${params.appOrigin}/api/preview/${runId}`
+        : sandbox.previewUrl;
 
     await convex.mutation(api.experiments.updateRunState, {
       runId,
       status: "running",
       sandboxId: sandbox.id,
-      previewUrl: sandbox.previewUrl,
+      previewUrl: livePreviewUrl,
       uiSnapshotJson: initialUiSnapshot,
     });
+
+    // Warm/Held-Out Supermemory Seeding (strictly isolated to this run's namespace)
+    if (
+      params.memoryMode !== "cold" &&
+      harness.enabledModules.includes("supermemory") &&
+      task.warmMemoryNotes &&
+      task.warmMemoryNotes.length > 0 &&
+      isSupermemoryConfigured()
+    ) {
+      try {
+        const mem = createSupermemoryAdapter(memoryNamespace);
+        for (const note of task.warmMemoryNotes) {
+          await mem.save(note, {
+            experimentId,
+            role,
+            taskSlug: task.slug,
+            memoryMode: params.memoryMode,
+          });
+        }
+        await pushEvent({
+          kind: "memory",
+          title: `Supermemory warm namespace seeded (${task.warmMemoryNotes.length} ADRs)`,
+          detail: `Namespace ${memoryNamespace} (${params.memoryMode} mode) initialized with Session 1 project conventions.`,
+          toolName: "memory_save",
+        });
+        await convex
+          .mutation(api.experiments.recordMemorySnapshot, {
+            experimentId,
+            runId,
+            namespace: memoryNamespace,
+            operation: "write",
+            provider: "supermemory",
+            summary: `Seeded ${task.warmMemoryNotes.length} Session 1 ADRs (${params.memoryMode} mode)`,
+            resultCount: task.warmMemoryNotes.length,
+            timestamp: Date.now(),
+          })
+          .catch(() => {});
+        // Allow brief indexing propagation before first agent search
+        await new Promise((r) => setTimeout(r, 1500));
+      } catch (err) {
+        await pushEvent({
+          kind: "memory",
+          title: "Supermemory warm seeding failed",
+          detail: err instanceof Error ? err.message : String(err),
+          toolName: "memory_save",
+        });
+      }
+    }
 
     let lastMetricsPush = 0;
     const pushLiveMetrics = async (metrics: RunMetrics) => {
@@ -404,7 +466,8 @@ async function executeSingleAgentRun(params: {
       harness,
       taskInstructions: task.instructions,
       sandbox,
-      memoryNamespace: `exp:${experimentId}:${role}`,
+      livePreviewUrl,
+      memoryNamespace,
       signal: params.signal,
       onEvent: pushEvent,
       onMetricsUpdate: pushLiveMetrics,
@@ -592,6 +655,8 @@ async function executePairedRunsInBackground(params: {
   baseline: HarnessConfig;
   challenger: HarnessConfig;
   sandboxBackend: SandboxBackend;
+  memoryMode: MemoryMode;
+  appOrigin?: string;
   multiVariableWarning: boolean;
   controller: AbortController;
   customVerifyCommand?: string;
@@ -614,6 +679,8 @@ async function executePairedRunsInBackground(params: {
         harness: params.baseline,
         task: params.task,
         sandboxBackend: params.sandboxBackend,
+        memoryMode: params.memoryMode,
+        appOrigin: params.appOrigin,
         signal: controller.signal,
         customVerifyCommand: params.customVerifyCommand,
       }),
@@ -625,6 +692,8 @@ async function executePairedRunsInBackground(params: {
         harness: params.challenger,
         task: params.task,
         sandboxBackend: params.sandboxBackend,
+        memoryMode: params.memoryMode,
+        appOrigin: params.appOrigin,
         signal: controller.signal,
         customVerifyCommand: params.customVerifyCommand,
       }),

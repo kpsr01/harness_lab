@@ -11,7 +11,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@composio/core": "^0.36.0",
     "@daytonaio/sdk": "^0.244.0",
     "@earendil-works/pi-agent-core": "^1.11.0",
     "@earendil-works/pi-ai": "^1.11.0",

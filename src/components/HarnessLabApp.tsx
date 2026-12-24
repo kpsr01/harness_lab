@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   Code2,
+  Copy,
   FlaskConical,
   GitFork,
   History,
@@ -17,6 +18,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Sparkles,
   Square,
   Terminal,
   X,
@@ -32,6 +34,7 @@ import {
   createBaselineHarness,
   createDefaultChallengerHarness,
   MODULE_LIST,
+  PROVIDER_MODELS,
 } from "@/lib/modules/registry";
 import type {
   CustomTaskInput,
@@ -55,48 +58,125 @@ interface ReadinessTask {
   snapshotHash: string;
   evaluatorVersion: string;
   memoryFollowUpOf?: string;
-  recommendedModules: string[];
+  recommendedModules: ModuleId[];
+  defaultMemoryMode?: MemoryMode;
 }
 
 type WizardStep = 1 | 2 | 3 | 4 | 5;
 
 const STEPS: Array<{ id: WizardStep; label: string }> = [
   { id: 1, label: "Task" },
-  { id: 2, label: "Model" },
+  { id: 2, label: "Models" },
   { id: 3, label: "Harness 1" },
   { id: 4, label: "Harness 2" },
   { id: 5, label: "Compare" },
 ];
 
-const PROVIDER_MODELS: Record<
-  ModelProvider,
-  Array<{ id: string; label: string; note: string }>
-> = {
-  anthropic: [
-    { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", note: "Fast, strong coding balance" },
-    { id: "claude-opus-4-6", label: "Claude Opus 4.6", note: "Highest depth & reasoning" },
-    { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", note: "Ultra-fast low-cost baseline" },
-  ],
-  openai: [
-    { id: "gpt-5.2", label: "GPT-5.2", note: "General frontier coding model" },
-    { id: "gpt-5.2-mini", label: "GPT-5.2 Mini", note: "Fast, low-latency runs" },
-    { id: "o3-mini", label: "o3-mini", note: "Dedicated reasoning model" },
-  ],
-  google: [
-    { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", note: "Long-context reasoning & coding" },
-    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", note: "High-speed experimentation" },
-  ],
-  "openai-compatible": [
-    { id: "custom-model", label: "Custom Endpoint", note: "OpenAI-compatible server" },
-  ],
-};
-
-const THINKING_LEVELS: Array<{ id: ThinkingLevel; label: string; desc: string }> = [
-  { id: "off", label: "Off", desc: "Direct responses, lowest latency" },
-  { id: "low", label: "Low", desc: "Light internal planning" },
-  { id: "medium", label: "Medium", desc: "Balanced reasoning budget" },
-  { id: "high", label: "High", desc: "Deep multi-step reasoning" },
+const THINKING_LEVELS: Array<{ id: ThinkingLevel; label: string }> = [
+  { id: "off", label: "Off" },
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
 ];
+
+function HarnessModelColumn({
+  title,
+  subtitle,
+  harness,
+  providers,
+  onUpdateModel,
+}: {
+  title: string;
+  subtitle: string;
+  harness: HarnessConfig;
+  providers: Record<ModelProvider, { configured: boolean; envVar: string }>;
+  onUpdateModel: (patch: Partial<HarnessConfig["model"]>) => void;
+}) {
+  const activeProviderReady = providers[harness.model.provider]?.configured ?? false;
+
+  return (
+    <div className="panel-card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div>
+        <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: "-0.01em" }}>{title}</div>
+        <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>{subtitle}</div>
+      </div>
+
+      <div className="field-group">
+        <span className="field-label">Provider</span>
+        <div className="segmented" style={{ width: "100%", display: "grid", gridTemplateColumns: "repeat(3, 1fr)" }}>
+          {(["anthropic", "openai", "google"] as ModelProvider[]).map((p) => {
+            const ready = providers[p]?.configured;
+            return (
+              <button
+                key={p}
+                type="button"
+                className={`segmented-btn ${harness.model.provider === p ? "active" : ""}`}
+                onClick={() =>
+                  onUpdateModel({
+                    provider: p,
+                    modelId: PROVIDER_MODELS[p][0].id,
+                  })
+                }
+                style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+              >
+                <span className={`status-dot ${ready ? "ready" : "warn"}`} />
+                <span style={{ textTransform: "capitalize" }}>{p}</span>
+              </button>
+            );
+          })}
+        </div>
+        {!activeProviderReady && (
+          <span style={{ fontSize: 11.5, color: "#fbbf24", marginTop: 4 }}>
+            <code className="mono">{providers[harness.model.provider]?.envVar}</code> not set on server.
+          </span>
+        )}
+      </div>
+
+      <div className="field-group">
+        <span className="field-label">Latest 3 Models ({harness.model.provider})</span>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {PROVIDER_MODELS[harness.model.provider].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`choice-card ${harness.model.modelId === m.id ? "selected" : ""}`}
+              style={{ padding: "12px 14px", gap: 4 }}
+              onClick={() => onUpdateModel({ modelId: m.id })}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
+                <span className="choice-title" style={{ fontSize: 13.5 }}>{m.label}</span>
+                <span className="badge">{m.tier}</span>
+              </div>
+              <span className="choice-body" style={{ fontSize: 12 }}>{m.note}</span>
+              <span className="mono" style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
+                {m.id}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="field-group">
+        <span className="field-label">Reasoning Effort</span>
+        <div className="segmented" style={{ width: "100%", display: "grid", gridTemplateColumns: "repeat(4, 1fr)" }}>
+          {THINKING_LEVELS.map((lvl) => {
+            const active = (harness.model.thinkingLevel ?? "off") === lvl.id;
+            return (
+              <button
+                key={lvl.id}
+                type="button"
+                className={`segmented-btn ${active ? "active" : ""}`}
+                onClick={() => onUpdateModel({ thinkingLevel: lvl.id })}
+              >
+                {lvl.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function HarnessLabApp() {
   const [step, setStep] = useState<WizardStep>(1);
@@ -126,17 +206,16 @@ export function HarnessLabApp() {
   const [sandboxBackend, setSandboxBackend] = useState<SandboxBackend>("local-isolated");
   const [memoryMode, setMemoryMode] = useState<MemoryMode>("cold");
 
-  // Step 2-4 state: Harnesses
-  const [baseline, setBaseline] = useState<HarnessConfig>(() => ({
-    ...createBaselineHarness(),
-    name: "Harness 1 (Baseline)",
-    model: { ...createBaselineHarness().model, thinkingLevel: "off" },
-  }));
-  const [challenger, setChallenger] = useState<HarnessConfig>(() => ({
-    ...createDefaultChallengerHarness(["parallel_tools", "planning_scratchpad", "verification_loop"]),
-    name: "Harness 2 (Challenger)",
-    model: { ...createBaselineHarness().model, thinkingLevel: "off" },
-  }));
+  // Step 2-4 state: Per-harness configs
+  const [baseline, setBaseline] = useState<HarnessConfig>(() => createBaselineHarness());
+  const [challenger, setChallenger] = useState<HarnessConfig>(() =>
+    createDefaultChallengerHarness([
+      "plan_mode",
+      "goal_mode",
+      "parallel_tools",
+      "anchor_browser",
+    ]),
+  );
   const [showAdvancedBudgets, setShowAdvancedBudgets] = useState(false);
 
   // Step 5 state: Live Comparison
@@ -198,11 +277,38 @@ export function HarnessLabApp() {
     liveState?.experiment.status === "running" ||
     liveState?.experiment.status === "queued";
 
-  const activeProviderReady = providers[baseline.model.provider]?.configured ?? false;
+  const activeTask = useMemo(
+    () => tasks.find((t) => t.slug === selectedTaskSlug),
+    [tasks, selectedTaskSlug],
+  );
 
-  const updateSharedModel = (patch: Partial<HarnessConfig["model"]>) => {
+  const handleSelectTask = (slug: string) => {
+    setSelectedTaskSlug(slug);
+    const task = tasks.find((t) => t.slug === slug);
+    if (task) {
+      setMemoryMode(task.defaultMemoryMode ?? "cold");
+      const rec = task.recommendedModules ?? [];
+      setChallenger((prev) => ({
+        ...prev,
+        version: prev.version + 1,
+        enabledModules: [...rec],
+        toolExecutionMode: rec.includes("parallel_tools")
+          ? "parallel"
+          : "sequential",
+      }));
+    }
+  };
+
+  const updateBaselineModel = (patch: Partial<HarnessConfig["model"]>) => {
     setBaseline((b) => ({ ...b, model: { ...b.model, ...patch } }));
+  };
+
+  const updateChallengerModel = (patch: Partial<HarnessConfig["model"]>) => {
     setChallenger((c) => ({ ...c, model: { ...c.model, ...patch } }));
+  };
+
+  const syncChallengerModelFromBaseline = () => {
+    setChallenger((c) => ({ ...c, model: { ...baseline.model } }));
   };
 
   const updateSharedBudgets = (patch: Partial<HarnessConfig["budgets"]>) => {
@@ -233,11 +339,24 @@ export function HarnessLabApp() {
     setChallenger({
       ...baseline,
       name: "Harness 2 (Challenger)",
-      slug: `challenger-v${challenger.version + 1}`,
+      slug: `harness-2-v${challenger.version + 1}`,
       version: challenger.version + 1,
       parentSlug: baseline.slug,
       enabledModules: [...baseline.enabledModules],
     });
+  };
+
+  const handleApplyRecommendedToH2 = () => {
+    if (!activeTask?.recommendedModules) return;
+    const rec = activeTask.recommendedModules;
+    setChallenger((prev) => ({
+      ...prev,
+      version: prev.version + 1,
+      enabledModules: [...rec],
+      toolExecutionMode: rec.includes("parallel_tools")
+        ? "parallel"
+        : "sequential",
+    }));
   };
 
   const handleLaunchLive = async () => {
@@ -371,7 +490,7 @@ export function HarnessLabApp() {
             className="btn btn-ghost"
             onClick={() => setShowPartners(true)}
           >
-            <Layers size={14} /> Stack
+            <Layers size={14} /> Stack ({partners.filter((p) => p.configured).length}/{partners.length || 8})
           </button>
           <button
             type="button"
@@ -392,7 +511,7 @@ export function HarnessLabApp() {
             <div className="wizard-eyebrow">Step 1 of 4 · Task</div>
             <h1 className="wizard-title">Choose a coding challenge</h1>
             <p className="wizard-desc">
-              Run both harnesses on identical starting snapshots in isolated sandboxes, or define your own custom coding task.
+              Each default challenge highlights a specific harness &amp; partner capability (Anchor Browser, Firecrawl Docs, or Supermemory) against the minimal 4-tool baseline — or define your own custom task.
             </p>
           </div>
 
@@ -404,7 +523,7 @@ export function HarnessLabApp() {
                   key={task.slug}
                   type="button"
                   className={`choice-card ${selected ? "selected" : ""}`}
-                  onClick={() => setSelectedTaskSlug(task.slug)}
+                  onClick={() => handleSelectTask(task.slug)}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, width: "100%" }}>
                     <span className="choice-title">{task.title}</span>
@@ -413,8 +532,12 @@ export function HarnessLabApp() {
                   <p className="choice-body" style={{ margin: 0 }}>
                     {task.description}
                   </p>
-                  <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
-                    grader: {task.evaluatorVersion} · snapshot: {task.snapshotHash}
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 4 }}>
+                    {(task.recommendedModules ?? []).map((m) => (
+                      <span key={m} className="badge mono" style={{ fontSize: 10 }}>
+                        {m}
+                      </span>
+                    ))}
                   </div>
                 </button>
               );
@@ -432,7 +555,7 @@ export function HarnessLabApp() {
                 <span className="badge mono">custom</span>
               </div>
               <p className="choice-body" style={{ margin: 0 }}>
-                Write your own coding prompt, optional starter file (e.g. <code className="mono">index.html</code> for live side-by-side UI preview), and verification command.
+                Write your own coding prompt, optional starter file (e.g. <code className="mono">index.html</code> for live side-by-side UI preview &amp; Anchor Browser inspection), and verification command.
               </p>
             </button>
           </div>
@@ -475,7 +598,7 @@ export function HarnessLabApp() {
               <div className="choice-grid">
                 <div className="field-group">
                   <label className="field-label" htmlFor="custom-file">
-                    Starter File Name (optional — use index.html for live UI preview)
+                    Starter File Name (use index.html for live UI preview)
                   </label>
                   <input
                     id="custom-file"
@@ -531,7 +654,7 @@ export function HarnessLabApp() {
             </div>
           )}
 
-          {/* Subtle Sandbox & Memory Row */}
+          {/* Sandbox & Memory Row */}
           <div
             style={{
               marginTop: 20,
@@ -581,7 +704,7 @@ export function HarnessLabApp() {
 
           <div className="wizard-footer">
             <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-              Both agents receive identical starting snapshots and budgets.
+              Both harnesses run in separate isolated sandboxes from the same starting snapshot.
             </span>
             <button
               type="button"
@@ -589,152 +712,124 @@ export function HarnessLabApp() {
               disabled={!canProceedStep1}
               onClick={() => setStep(2)}
             >
-              Continue to Model <ArrowRight size={15} />
+              Continue to Models <ArrowRight size={15} />
             </button>
           </div>
         </main>
       )}
 
-      {/* STEP 2: MODEL & REASONING */}
+      {/* STEP 2: PER-HARNESS MODEL & REASONING */}
       {step === 2 && (
-        <main className="wizard-stage">
-          <div className="wizard-head">
-            <div className="wizard-eyebrow">Step 2 of 4 · Model &amp; Reasoning</div>
-            <h1 className="wizard-title">Select model and reasoning effort</h1>
-            <p className="wizard-desc">
-              Both harnesses share the exact same model and reasoning level by default so you isolate the impact of harness design.
-            </p>
+        <main className="wizard-stage" style={{ width: "min(1020px, 100%)" }}>
+          <div
+            className="wizard-head"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "flex-end",
+              gap: 12,
+            }}
+          >
+            <div>
+              <div className="wizard-eyebrow">Step 2 of 4 · Per-Harness Model &amp; Reasoning</div>
+              <h1 className="wizard-title">Choose model &amp; reasoning per harness</h1>
+              <p className="wizard-desc">
+                Keep both identical to isolate tool impact, or pit a smaller model with better tools against a flagship model baseline.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn"
+              onClick={syncChallengerModelFromBaseline}
+            >
+              <Copy size={13} /> Sync H2 Model to Match H1
+            </button>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-            <div className="field-group">
-              <span className="field-label">Provider</span>
-              <div className="segmented" style={{ alignSelf: "flex-start" }}>
-                {(["anthropic", "openai", "google"] as ModelProvider[]).map((p) => {
-                  const ready = providers[p]?.configured;
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      className={`segmented-btn ${baseline.model.provider === p ? "active" : ""}`}
-                      onClick={() =>
-                        updateSharedModel({
-                          provider: p,
-                          modelId: PROVIDER_MODELS[p][0].id,
-                        })
-                      }
-                      style={{ display: "inline-flex", alignItems: "center", gap: 7 }}
-                    >
-                      <span className={`status-dot ${ready ? "ready" : "warn"}`} />
-                      <span style={{ textTransform: "capitalize" }}>{p}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {!activeProviderReady && (
-                <span style={{ fontSize: 12, color: "#fbbf24", marginTop: 4 }}>
-                  <code className="mono">{providers[baseline.model.provider]?.envVar}</code> is not configured on the server yet. You can still configure and use Demo Replay, or select a ready provider.
-                </span>
-              )}
-            </div>
+          <div className="choice-grid">
+            <HarnessModelColumn
+              title="Harness 1 (Baseline)"
+              subtitle="Control model & reasoning level"
+              harness={baseline}
+              providers={providers}
+              onUpdateModel={updateBaselineModel}
+            />
+            <HarnessModelColumn
+              title="Harness 2 (Challenger)"
+              subtitle="Challenger model & reasoning level"
+              harness={challenger}
+              providers={providers}
+              onUpdateModel={updateChallengerModel}
+            />
+          </div>
 
-            <div className="field-group">
-              <span className="field-label">Model</span>
-              <div className="choice-grid">
-                {PROVIDER_MODELS[baseline.model.provider].map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={`choice-card ${baseline.model.modelId === m.id ? "selected" : ""}`}
-                    onClick={() => updateSharedModel({ modelId: m.id })}
-                  >
-                    <span className="choice-title">{m.label}</span>
-                    <span className="choice-body">{m.note}</span>
-                    <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                      {m.id}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="field-group">
-              <span className="field-label">Reasoning Effort (Pi Core Thinking Level)</span>
-              <div className="choice-grid" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
-                {THINKING_LEVELS.map((lvl) => {
-                  const active = (baseline.model.thinkingLevel ?? "off") === lvl.id;
-                  return (
-                    <button
-                      key={lvl.id}
-                      type="button"
-                      className={`choice-card ${active ? "selected" : ""}`}
-                      style={{ padding: 14 }}
-                      onClick={() => updateSharedModel({ thinkingLevel: lvl.id })}
-                    >
-                      <span className="choice-title">{lvl.label}</span>
-                      <span className="choice-body" style={{ fontSize: 11.5 }}>
-                        {lvl.desc}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ paddingLeft: 0 }}
-                onClick={() => setShowAdvancedBudgets((v) => !v)}
+          <div style={{ marginTop: 18 }}>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              style={{ paddingLeft: 0 }}
+              onClick={() => setShowAdvancedBudgets((v) => !v)}
+            >
+              {showAdvancedBudgets ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              Shared Execution Budgets ({baseline.budgets.maxTurns} turns · {baseline.budgets.maxToolCalls} tool calls · {Math.round(baseline.budgets.timeoutMs / 1000)}s)
+            </button>
+            {showAdvancedBudgets && (
+              <div
+                className="panel-card"
+                style={{
+                  marginTop: 10,
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                  gap: 12,
+                }}
               >
-                {showAdvancedBudgets ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                Execution Budgets ({baseline.budgets.maxTurns} turns · {baseline.budgets.maxToolCalls} tool calls · {Math.round(baseline.budgets.timeoutMs / 1000)}s)
-              </button>
-              {showAdvancedBudgets && (
-                <div
-                  className="panel-card"
-                  style={{ marginTop: 10, display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}
-                >
-                  <div className="field-group">
-                    <label className="field-label" htmlFor="max-turns">Max Turns</label>
-                    <input
-                      id="max-turns"
-                      type="number"
-                      min={4}
-                      max={40}
-                      className="text-input mono"
-                      value={baseline.budgets.maxTurns}
-                      onChange={(e) => updateSharedBudgets({ maxTurns: Number(e.target.value) || 12 })}
-                    />
-                  </div>
-                  <div className="field-group">
-                    <label className="field-label" htmlFor="max-tools">Max Tool Calls</label>
-                    <input
-                      id="max-tools"
-                      type="number"
-                      min={6}
-                      max={80}
-                      className="text-input mono"
-                      value={baseline.budgets.maxToolCalls}
-                      onChange={(e) => updateSharedBudgets({ maxToolCalls: Number(e.target.value) || 25 })}
-                    />
-                  </div>
-                  <div className="field-group">
-                    <label className="field-label" htmlFor="timeout-sec">Timeout (seconds)</label>
-                    <input
-                      id="timeout-sec"
-                      type="number"
-                      min={30}
-                      max={280}
-                      className="text-input mono"
-                      value={Math.round(baseline.budgets.timeoutMs / 1000)}
-                      onChange={(e) => updateSharedBudgets({ timeoutMs: (Number(e.target.value) || 180) * 1000 })}
-                    />
-                  </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="max-turns">Max Turns</label>
+                  <input
+                    id="max-turns"
+                    type="number"
+                    min={4}
+                    max={40}
+                    className="text-input mono"
+                    value={baseline.budgets.maxTurns}
+                    onChange={(e) =>
+                      updateSharedBudgets({ maxTurns: Number(e.target.value) || 16 })
+                    }
+                  />
                 </div>
-              )}
-            </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="max-tools">Max Tool Calls</label>
+                  <input
+                    id="max-tools"
+                    type="number"
+                    min={6}
+                    max={80}
+                    className="text-input mono"
+                    value={baseline.budgets.maxToolCalls}
+                    onChange={(e) =>
+                      updateSharedBudgets({ maxToolCalls: Number(e.target.value) || 36 })
+                    }
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="timeout-sec">Timeout (seconds)</label>
+                  <input
+                    id="timeout-sec"
+                    type="number"
+                    min={30}
+                    max={280}
+                    className="text-input mono"
+                    value={Math.round(baseline.budgets.timeoutMs / 1000)}
+                    onChange={(e) =>
+                      updateSharedBudgets({
+                        timeoutMs: (Number(e.target.value) || 180) * 1000,
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="wizard-footer">
@@ -746,7 +841,7 @@ export function HarnessLabApp() {
               className="btn btn-primary btn-lg"
               onClick={() => setStep(3)}
             >
-              Configure Harness 1 <ArrowRight size={15} />
+              Configure Harness 1 Tools <ArrowRight size={15} />
             </button>
           </div>
         </main>
@@ -756,10 +851,12 @@ export function HarnessLabApp() {
       {step === 3 && (
         <main className="wizard-stage">
           <div className="wizard-head">
-            <div className="wizard-eyebrow">Step 3 of 4 · Harness 1 (Baseline)</div>
+            <div className="wizard-eyebrow">
+              Step 3 of 4 · Harness 1 ({baseline.model.modelId} · reasoning: {baseline.model.thinkingLevel ?? "off"})
+            </div>
             <h1 className="wizard-title">Configure Harness 1 tools</h1>
             <p className="wizard-desc">
-              Starts as the pure Pi core baseline: <code className="mono">read</code>, <code className="mono">write</code>, <code className="mono">edit</code>, and <code className="mono">bash</code> with sequential execution. Leave all modules off for a clean control baseline, or toggle tools below.
+              Starts as the pure Pi core baseline: <code className="mono">read</code>, <code className="mono">write</code>, <code className="mono">edit</code>, and <code className="mono">bash</code> (sequential). Leave all modules off for a clean control run, or toggle modules below.
             </p>
           </div>
 
@@ -767,23 +864,33 @@ export function HarnessLabApp() {
             {MODULE_LIST.map((mod) => {
               const enabled = baseline.enabledModules.includes(mod.id);
               const partner = mod.partnerId ? partnerMap.get(mod.partnerId) : undefined;
-              const needsKey = partner && !partner.configured && partner.requiredEnvVars.length > 0;
+              const needsKey =
+                partner && !partner.configured && partner.requiredEnvVars.length > 0;
               return (
                 <button
                   key={mod.id}
                   type="button"
+                  role="switch"
+                  aria-checked={enabled}
                   className={`module-row ${enabled ? "enabled" : ""}`}
                   onClick={() => toggleModule("baseline", mod.id)}
                 >
-                  <div>
-                    <div className="choice-title" style={{ fontSize: 13.5 }}>{mod.name}</div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span className="choice-title" style={{ fontSize: 13.5 }}>
+                        {mod.name}
+                      </span>
+                      <span className={enabled ? "badge badge-emerald mono" : "badge mono"} style={{ fontSize: 10 }}>
+                        {enabled ? "ON" : "OFF"}
+                      </span>
+                    </div>
                     <div className="choice-body" style={{ fontSize: 12, marginTop: 4 }}>
                       {mod.effectSummary}
                     </div>
                     {mod.partnerId && (
                       <div style={{ marginTop: 8 }}>
                         <span className={needsKey ? "badge badge-amber" : "badge badge-emerald"}>
-                          {partner?.name ?? mod.partnerId} · {needsKey ? "key unset" : "ready"}
+                          {partner?.name ?? mod.partnerId} · {needsKey ? "key unset" : "live"}
                         </span>
                       </div>
                     )}
@@ -805,7 +912,7 @@ export function HarnessLabApp() {
               className="btn btn-primary btn-lg"
               onClick={() => setStep(4)}
             >
-              Configure Harness 2 <ArrowRight size={15} />
+              Configure Harness 2 Tools <ArrowRight size={15} />
             </button>
           </div>
         </main>
@@ -814,26 +921,57 @@ export function HarnessLabApp() {
       {/* STEP 4: HARNESS 2 (CHALLENGER) TOOLS & RUN */}
       {step === 4 && (
         <main className="wizard-stage">
-          <div className="wizard-head" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 12 }}>
+          <div
+            className="wizard-head"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              alignItems: "flex-end",
+              gap: 12,
+            }}
+          >
             <div>
-              <div className="wizard-eyebrow">Step 4 of 4 · Harness 2 (Challenger)</div>
+              <div className="wizard-eyebrow">
+                Step 4 of 4 · Harness 2 ({challenger.model.modelId} · reasoning: {challenger.model.thinkingLevel ?? "off"})
+              </div>
               <h1 className="wizard-title">Configure Harness 2 &amp; launch</h1>
               <p className="wizard-desc">
-                Add or remove modules on Harness 2. Everything else stays constant so you can measure the real effect of each change.
+                Toggle tools on Harness 2 and review the exact configuration delta before racing both agents.
               </p>
             </div>
-            <button type="button" className="btn" onClick={handleForkHarness1To2}>
-              <GitFork size={13} /> Copy from Harness 1
-            </button>
+            <div style={{ display: "flex", gap: 8 }}>
+              {activeTask && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={handleApplyRecommendedToH2}
+                >
+                  <Sparkles size={13} /> Recommended for Task
+                </button>
+              )}
+              <button type="button" className="btn" onClick={handleForkHarness1To2}>
+                <GitFork size={13} /> Copy H1
+              </button>
+            </div>
           </div>
 
           {/* Exact Delta Preview */}
           <div
             className="panel-card"
-            style={{ marginBottom: 16, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}
+            style={{
+              marginBottom: 16,
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+            }}
           >
             <div className="diff-chips">
-              <span className="field-label" style={{ marginRight: 4 }}>DELTA:</span>
+              <span className="field-label" style={{ marginRight: 4 }}>
+                DELTA:
+              </span>
               {configDiff.length === 0 ? (
                 <span className="badge">Identical control run (0 differences)</span>
               ) : (
@@ -856,7 +994,12 @@ export function HarnessLabApp() {
           {bannerError && (
             <div
               className="panel-card"
-              style={{ marginBottom: 16, borderColor: "rgba(239,68,68,0.45)", color: "#fca5a5", fontSize: 13 }}
+              style={{
+                marginBottom: 16,
+                borderColor: "rgba(239,68,68,0.45)",
+                color: "#fca5a5",
+                fontSize: 13,
+              }}
             >
               {bannerError}
             </div>
@@ -866,23 +1009,33 @@ export function HarnessLabApp() {
             {MODULE_LIST.map((mod) => {
               const enabled = challenger.enabledModules.includes(mod.id);
               const partner = mod.partnerId ? partnerMap.get(mod.partnerId) : undefined;
-              const needsKey = partner && !partner.configured && partner.requiredEnvVars.length > 0;
+              const needsKey =
+                partner && !partner.configured && partner.requiredEnvVars.length > 0;
               return (
                 <button
                   key={mod.id}
                   type="button"
+                  role="switch"
+                  aria-checked={enabled}
                   className={`module-row ${enabled ? "enabled" : ""}`}
                   onClick={() => toggleModule("challenger", mod.id)}
                 >
-                  <div>
-                    <div className="choice-title" style={{ fontSize: 13.5 }}>{mod.name}</div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span className="choice-title" style={{ fontSize: 13.5 }}>
+                        {mod.name}
+                      </span>
+                      <span className={enabled ? "badge badge-emerald mono" : "badge mono"} style={{ fontSize: 10 }}>
+                        {enabled ? "ON" : "OFF"}
+                      </span>
+                    </div>
                     <div className="choice-body" style={{ fontSize: 12, marginTop: 4 }}>
                       {mod.effectSummary}
                     </div>
                     {mod.partnerId && (
                       <div style={{ marginTop: 8 }}>
                         <span className={needsKey ? "badge badge-amber" : "badge badge-emerald"}>
-                          {partner?.name ?? mod.partnerId} · {needsKey ? "key unset" : "ready"}
+                          {partner?.name ?? mod.partnerId} · {needsKey ? "key unset" : "live"}
                         </span>
                       </div>
                     )}

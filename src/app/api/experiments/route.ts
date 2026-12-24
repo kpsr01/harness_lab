@@ -48,6 +48,8 @@ export async function POST(request: Request) {
       );
     }
 
+    const appOrigin = new URL(request.url).origin;
+
     const created = await launchLiveExperiment({
       title: body.title,
       taskSlug: body.taskSlug,
@@ -56,6 +58,7 @@ export async function POST(request: Request) {
       challenger: body.challenger,
       sandboxBackend: body.sandboxBackend ?? "local-isolated",
       memoryMode: body.memoryMode ?? "cold",
+      appOrigin,
     });
 
     after(async () => {

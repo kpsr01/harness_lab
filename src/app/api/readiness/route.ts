@@ -24,6 +24,7 @@ export async function GET() {
       evaluatorVersion: t.evaluatorVersion,
       memoryFollowUpOf: t.memoryFollowUpOf,
       recommendedModules: t.recommendedModules,
+      defaultMemoryMode: t.defaultMemoryMode ?? "cold",
     })),
     activeExperiments: getActiveExperimentCount(),
   });

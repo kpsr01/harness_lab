@@ -5,7 +5,9 @@ export interface BrowserInspectionResult {
 }
 
 export function isAnchorBrowserConfigured(): boolean {
-  return Boolean(process.env.ANCHORBROWSER_API_KEY?.trim());
+  return Boolean(
+    process.env.ANCHORBROWSER_API_KEY?.trim() || process.env.ANCHOR_API_KEY?.trim(),
+  );
 }
 
 /**
@@ -17,7 +19,8 @@ export async function inspectUrlWithAnchorBrowser(params: {
   url: string;
   task: string;
 }): Promise<BrowserInspectionResult> {
-  const apiKey = process.env.ANCHORBROWSER_API_KEY?.trim();
+  const apiKey =
+    process.env.ANCHORBROWSER_API_KEY?.trim() || process.env.ANCHOR_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
       "ANCHORBROWSER_API_KEY is not configured. Set ANCHORBROWSER_API_KEY to use Anchor Browser inspection.",

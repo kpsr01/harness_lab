@@ -6,15 +6,13 @@ Start with a minimal **Pi core** (`@earendil-works/pi-agent-core`) baseline (1 m
 
 ## Architecture & Partner Stack
 
-- **Convex** (`convex/schema.ts`, `convex/experiments.ts`): Authoritative backend for versioned harnesses, tasks, experiments, runs, real-time streaming events (`useQuery`), and memory audit snapshots.
-- **Pi Core** (`src/lib/agent/pi-runner.ts`): Single modular runtime using `@earendil-works/pi-agent-core`, `@earendil-works/pi-ai`, and `@earendil-works/pi-schema`.
-- **Daytona** (`src/lib/partners/daytona.ts`): Default isolated coding sandboxes and preview links via `@daytonaio/sdk` (falls back honestly to `local-isolated` when `DAYTONA_API_KEY` is unset).
+- **Convex** (`convex/schema.ts`, `convex/experiments.ts`): Authoritative backend for versioned harnesses, tasks, experiments, runs, real-time streaming events (`useQuery`), live preview snapshots, and memory audit snapshots.
+- **Pi Core** (`src/lib/agent/pi-runner.ts`): Single modular runtime using `@earendil-works/pi-agent-core`, `@earendil-works/pi-ai`, and `@earendil-works/pi-schema` with 4 baseline tools plus 12 toggleable modules (**Plan Mode**, **`/goal` Mode**, **Code Search**, **Atomic Multi-Edit**, **Diff Self-Review**, **Read-Before-Edit Guard**, **Self-Verification Loop**, **Parallel Tools**, **Context Compaction**, **Anchor Browser**, **Firecrawl Docs**, and **Supermemory**).
+- **Daytona** (`src/lib/partners/daytona.ts`): Default isolated coding sandboxes via `@daytonaio/sdk` (falls back honestly to `local-isolated` when `DAYTONA_API_KEY` is unset).
 - **Mastra** (`src/lib/partners/mastra.ts`): Experiment lifecycle preflight & comparative synthesis outside the Pi agent loop (`@mastra/core`).
-- **Supermemory** (`src/lib/partners/supermemory.ts`): Namespace-isolated (`exp:<id>:<role>`) persistent project memory via `supermemory`.
-- **Anchor Browser** (`src/lib/partners/anchorbrowser.ts`): Remote browser DOM & console inspection via `anchorbrowser`.
-- **Firecrawl** (`src/lib/partners/firecrawl.ts`): External documentation scraping & search as clean Markdown via `@mendable/firecrawl-js`.
-- **Composio** (`src/lib/partners/composio.ts`): Authorized read-only GitHub repository & issue context via `@composio/core`.
-- **Revyl** (`verify.config.ts`, `src/lib/partners/revyl.ts`): Visual verification assertions.
+- **Supermemory** (`src/lib/partners/supermemory.ts`): Namespace-isolated (`exp:<id>:<role>`) persistent project memory via `supermemory`, with warm-mode Session 1 ADR seeding.
+- **Anchor Browser** (`src/lib/partners/anchorbrowser.ts`, `src/app/api/preview/[runId]/route.ts`): Live headless Chromium DOM, computed CSS, and console inspection against each run's live preview URL.
+- **Firecrawl** (`src/lib/partners/firecrawl.ts`): Live JS-rendered external documentation scraping & search as clean Markdown via `@mendable/firecrawl-js`.
 - **Instabox** (`src/lib/partners/instabox.ts`): Alternative VM backend (`api.instabox.sh`) for infrastructure comparisons.
 - **Sentry** (`src/lib/partners/sentry.ts`): Redacted error capture and partner call tracing via `@sentry/nextjs`.
 
@@ -36,7 +34,7 @@ Start with a minimal **Pi core** (`@earendil-works/pi-agent-core`) baseline (1 m
      ```
 3. Configure `.env.local` (copy variable names from `.env.example`):
    - Add at least one LLM key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `GEMINI_API_KEY`) for live Pi runs.
-   - Optionally add partner keys (`DAYTONA_API_KEY`, `SUPERMEMORY_API_KEY`, `FIRECRAWL_API_KEY`, `ANCHORBROWSER_API_KEY`, `COMPOSIO_API_KEY`, `REVYL_API_KEY`, `INSTABOX_API_KEY`, `SENTRY_DSN`).
+   - Add partner keys (`DAYTONA_API_KEY`, `SUPERMEMORY_API_KEY`, `FIRECRAWL_API_KEY`, `ANCHORBROWSER_API_KEY`, `INSTABOX_API_KEY`, `SENTRY_DSN`).
 4. Start Next.js in a second terminal:
    ```bash
    npm run dev

@@ -9,23 +9,27 @@ export type MemoryMode = "cold" | "warm" | "held_out";
 export type ExperimentRunMode = "live" | "replay";
 
 export type ModuleId =
+  | "plan_mode"
+  | "goal_mode"
   | "parallel_tools"
-  | "context_compaction"
-  | "planning_scratchpad"
+  | "code_search"
+  | "multi_edit"
+  | "diff_inspector"
+  | "read_before_edit"
   | "verification_loop"
-  | "supermemory"
+  | "context_compaction"
   | "anchor_browser"
   | "firecrawl_docs"
-  | "composio_github"
-  | "revyl_visual_verify";
+  | "supermemory";
 
 export type ModuleCategory =
+  | "planning"
   | "execution"
-  | "memory"
+  | "coding"
+  | "verification"
   | "browser"
   | "docs"
-  | "context"
-  | "verification";
+  | "memory";
 
 export type PartnerId =
   | "convex"
@@ -33,9 +37,7 @@ export type PartnerId =
   | "supermemory"
   | "anchorbrowser"
   | "firecrawl"
-  | "composio"
   | "mastra"
-  | "revyl"
   | "instabox"
   | "sentry";
 
@@ -115,6 +117,10 @@ export interface TaskManifest {
   evaluatorVersion: string;
   memoryFollowUpOf?: string;
   recommendedModules: ModuleId[];
+  /** Optional default memory mode suggested when selecting this task. */
+  defaultMemoryMode?: MemoryMode;
+  /** Project conventions seeded into Supermemory when memoryMode is warm or held_out. */
+  warmMemoryNotes?: string[];
   previewPort?: number;
   previewCommand?: string;
 }

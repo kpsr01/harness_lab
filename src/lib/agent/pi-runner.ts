@@ -9,14 +9,12 @@ import { createModels, type Api, type Model } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { googleProvider } from "@earendil-works/pi-ai/providers/google";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
-import { obj, opt, str, num } from "@earendil-works/pi-schema";
+import { arr, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { inspectUrlWithAnchorBrowser } from "@/lib/partners/anchorbrowser";
-import { fetchReadOnlyGitHubContext } from "@/lib/partners/composio";
 import {
   fetchDocsWithFirecrawl,
   searchDocsWithFirecrawl,
 } from "@/lib/partners/firecrawl";
-import { runRevylVisualVerification } from "@/lib/partners/revyl";
 import type { SandboxSession } from "@/lib/partners/sandbox";
 import { captureRedactedError, tracePartnerCall } from "@/lib/partners/sentry";
 import {
@@ -44,6 +42,7 @@ export interface PiRunOptions {
   harness: HarnessConfig;
   taskInstructions: string;
   sandbox: SandboxSession;
+  livePreviewUrl?: string;
   memoryNamespace?: string;
   signal?: AbortSignal;
   onEvent: (event: PiRunEventPayload) => void | Promise<void>;
@@ -70,43 +69,63 @@ export interface PiRunResult {
   errorMessage?: string;
 }
 
-function buildEffectiveSystemPrompt(harness: HarnessConfig): string {
+function buildEffectiveSystemPrompt(
+  harness: HarnessConfig,
+  livePreviewUrl?: string,
+): string {
   const parts = [harness.systemPrompt.trim()];
   const enabled = new Set<ModuleId>(harness.enabledModules);
 
-  if (enabled.has("planning_scratchpad")) {
+  if (enabled.has("plan_mode")) {
     parts.push(
-      "Module enabled (Planning Scratchpad): Use the `plan` tool to record your diagnosis, files to modify, and verification plan before making broad edits.",
+      "Module active (Plan Mode): You MUST call the `plan` tool first with your root-cause diagnosis, target files, and verification checklist. File edits (`write`, `edit`, `batch_edit`) are blocked until a plan is recorded.",
+    );
+  }
+  if (enabled.has("goal_mode")) {
+    parts.push(
+      "Module active (/goal Mode): Do not stop after a trivial smoke check. Systematically verify every explicit and subtle requirement, then call `goal_checkpoint` with `status: 'verified_complete'` and a list of verified checks before concluding.",
+    );
+  }
+  if (enabled.has("code_search")) {
+    parts.push(
+      "Module active (Code Search): Use `find_files` and `grep_files` to inspect the repository quickly instead of verbose shell searches.",
+    );
+  }
+  if (enabled.has("multi_edit")) {
+    parts.push(
+      "Module active (Atomic Multi-Edit): Use `batch_edit` to apply multiple surgical text edits across files atomically in one turn.",
+    );
+  }
+  if (enabled.has("diff_inspector")) {
+    parts.push(
+      "Module active (Diff Self-Review): Call `inspect_diff` before finishing to audit every modified file against the task requirements.",
+    );
+  }
+  if (enabled.has("read_before_edit")) {
+    parts.push(
+      "Module active (Read-Before-Edit Guard): Always `read` a file before calling `edit` on it.",
     );
   }
   if (enabled.has("verification_loop")) {
     parts.push(
-      "Module enabled (Verification Loop): After modifying source files, run `verify_workspace` to verify tests pass before concluding.",
+      "Module active (Self-Verification Loop): Run `verify_workspace` after modifying files to verify tests pass cleanly.",
     );
   }
   if (enabled.has("supermemory")) {
     parts.push(
-      "Module enabled (Supermemory): Use `memory_search` to check prior project conventions in this experiment namespace and `memory_save` to store reusable findings.",
+      "Module active (Supermemory Project Memory): ALWAYS call `memory_search` early to check for prior session architectural conventions, naming rules, or constraints stored in this project's Supermemory namespace. Use `memory_save` to store reusable findings.",
     );
   }
   if (enabled.has("anchor_browser")) {
     parts.push(
-      "Module enabled (Anchor Browser): Use `browser_inspect` to inspect live preview DOM/console behavior when debugging UI issues.",
+      livePreviewUrl
+        ? `Module active (Anchor Browser Live Inspector): A live rendered preview of your workspace is hosted at ${livePreviewUrl} (it updates automatically after each file edit). Use \`browser_inspect\` with this URL to inspect computed CSS, visual clipping, active states, and interactive DOM behavior in headless Chromium.`
+        : "Module active (Anchor Browser Live Inspector): Use `browser_inspect` to inspect live preview URLs in headless Chromium for DOM, computed CSS, and console errors.",
     );
   }
   if (enabled.has("firecrawl_docs")) {
     parts.push(
-      "Module enabled (Firecrawl Docs): Use `docs_fetch` or `docs_search` to retrieve external specification Markdown before implementing.",
-    );
-  }
-  if (enabled.has("composio_github")) {
-    parts.push(
-      "Module enabled (Composio GitHub): Use `github_context` for read-only repository or issue context when relevant.",
-    );
-  }
-  if (enabled.has("revyl_visual_verify")) {
-    parts.push(
-      "Module enabled (Revyl Visual Verification): Use `visual_verify` against the preview URL to validate layout assertions.",
+      "Module active (Firecrawl Docs Retrieval): Use `docs_fetch` (for a known URL) or `docs_search` to scrape JS-rendered external documentation into clean Markdown before implementing external specs.",
     );
   }
 
@@ -123,21 +142,21 @@ function resolveModelAndStream(harness: HarnessConfig): {
   if (provider === "anthropic") {
     if (!process.env.ANTHROPIC_API_KEY?.trim()) {
       throw new Error(
-        "ANTHROPIC_API_KEY is not set on the server. Add it to .env.local to run live Anthropic experiments.",
+        "ANTHROPIC_API_KEY is not set on the server. Add it to your environment variables to run live Anthropic experiments.",
       );
     }
     models.setProvider(anthropicProvider());
   } else if (provider === "openai") {
     if (!process.env.OPENAI_API_KEY?.trim()) {
       throw new Error(
-        "OPENAI_API_KEY is not set on the server. Add it to .env.local to run live OpenAI experiments.",
+        "OPENAI_API_KEY is not set on the server. Add it to your environment variables to run live OpenAI experiments.",
       );
     }
     models.setProvider(openaiProvider());
   } else if (provider === "google") {
     if (!process.env.GEMINI_API_KEY?.trim() && !process.env.GOOGLE_API_KEY?.trim()) {
       throw new Error(
-        "GEMINI_API_KEY is not set on the server. Add it to .env.local to run live Google Gemini experiments.",
+        "GEMINI_API_KEY is not set on the server. Add it to your environment variables to run live Google Gemini experiments.",
       );
     }
     models.setProvider(googleProvider());
@@ -163,6 +182,7 @@ function resolveModelAndStream(harness: HarnessConfig): {
 function buildCoreTools(
   sandbox: SandboxSession,
   emit: (event: PiRunEventPayload) => void,
+  readFiles: Set<string>,
   onFileChanged?: (relativePath: string) => void,
 ): AgentTool<any, any>[] {
   const readParams = obj({
@@ -181,7 +201,10 @@ function buildCoreTools(
   });
 
   const bashParams = obj({
-    command: str({ description: "Shell command to run inside the isolated sandbox." }),
+    command: str({
+      description:
+        "Shell command to run inside the isolated workspace (working directory is already the workspace root).",
+    }),
   });
 
   const readTool: AgentTool<typeof readParams> = {
@@ -191,6 +214,7 @@ function buildCoreTools(
     parameters: readParams,
     async execute(_id, params) {
       const content = await sandbox.readFile(params.path);
+      readFiles.add(params.path.replace(/^\.\//, ""));
       return {
         content: [{ type: "text", text: content }],
         details: { path: params.path, bytes: content.length },
@@ -205,6 +229,7 @@ function buildCoreTools(
     parameters: writeParams,
     async execute(_id, params) {
       await sandbox.writeFile(params.path, params.content);
+      readFiles.add(params.path.replace(/^\.\//, ""));
       onFileChanged?.(params.path);
       emit({
         kind: "file_change",
@@ -213,7 +238,12 @@ function buildCoreTools(
         toolName: "write",
       });
       return {
-        content: [{ type: "text", text: `Wrote ${params.path} (${params.content.length} chars).` }],
+        content: [
+          {
+            type: "text",
+            text: `Wrote ${params.path} (${params.content.length} chars).`,
+          },
+        ],
         details: { path: params.path, bytes: params.content.length },
       };
     },
@@ -234,7 +264,12 @@ function buildCoreTools(
         toolName: "edit",
       });
       return {
-        content: [{ type: "text", text: `Edited ${params.path} (${res.replacements} replacement).` }],
+        content: [
+          {
+            type: "text",
+            text: `Edited ${params.path} (${res.replacements} replacement).`,
+          },
+        ],
         details: { path: params.path, replacements: res.replacements },
       };
     },
@@ -254,7 +289,10 @@ function buildCoreTools(
         title: `$ ${params.command}`,
         detail: output.slice(0, 1200) || `(exit ${res.exitCode}, no output)`,
         toolName: "bash",
-        payloadJson: JSON.stringify({ exitCode: res.exitCode, durationMs: res.durationMs }),
+        payloadJson: JSON.stringify({
+          exitCode: res.exitCode,
+          durationMs: res.durationMs,
+        }),
       });
       return {
         content: [
@@ -272,40 +310,278 @@ function buildCoreTools(
   return [readTool, writeTool, editTool, bashTool];
 }
 
+interface HarnessRuntimeFlags {
+  planRecorded: boolean;
+  goalVerified: boolean;
+  goalSummary: string;
+}
+
 function buildOptionalModuleTools(options: {
   enabledModules: Set<ModuleId>;
   sandbox: SandboxSession;
+  livePreviewUrl?: string;
   memoryNamespace: string;
+  flags: HarnessRuntimeFlags;
+  readFiles: Set<string>;
+  onFileChanged?: (relativePath: string) => void;
   emit: (event: PiRunEventPayload) => void;
   onMemoryOp?: PiRunOptions["onMemoryOp"];
 }): AgentTool<any, any>[] {
   const tools: AgentTool<any, any>[] = [];
-  const { enabledModules, sandbox, memoryNamespace, emit, onMemoryOp } = options;
+  const {
+    enabledModules,
+    sandbox,
+    livePreviewUrl,
+    memoryNamespace,
+    flags,
+    readFiles,
+    onFileChanged,
+    emit,
+    onMemoryOp,
+  } = options;
 
-  if (enabledModules.has("planning_scratchpad")) {
+  if (enabledModules.has("plan_mode")) {
     const planParams = obj({
-      hypothesis: str({ description: "Root cause or design summary." }),
+      hypothesis: str({ description: "Root cause diagnosis or architectural approach." }),
+      targetFiles: str({ description: "Comma-separated workspace files to inspect or modify." }),
       steps: str({ description: "Ordered implementation and verification steps." }),
     });
     const planTool: AgentTool<typeof planParams> = {
       name: "plan",
-      label: "Update Plan",
-      description: "Record structured plan steps before editing files.",
+      label: "Plan Mode",
+      description:
+        "Record your root-cause diagnosis, target files, and verification plan (unlocks file edits in Plan Mode).",
       parameters: planParams,
       async execute(_id, params) {
+        flags.planRecorded = true;
         emit({
           kind: "thought",
-          title: "Plan updated",
-          detail: `${params.hypothesis}\n${params.steps}`.slice(0, 1200),
+          title: "Plan Mode recorded (edits unlocked)",
+          detail: `Diagnosis: ${params.hypothesis}\nFiles: ${params.targetFiles}\nSteps: ${params.steps}`.slice(
+            0,
+            1200,
+          ),
           toolName: "plan",
         });
         return {
-          content: [{ type: "text", text: "Plan recorded." }],
+          content: [
+            {
+              type: "text",
+              text: "Plan recorded. File write/edit tools are now unlocked.",
+            },
+          ],
           details: params,
         };
       },
     };
     tools.push(planTool);
+  }
+
+  if (enabledModules.has("goal_mode")) {
+    const goalParams = obj({
+      status: str({
+        description:
+          "Either 'in_progress' or 'verified_complete' (only use 'verified_complete' after verifying all requirements).",
+      }),
+      verifiedChecks: str({
+        description: "Summary of concrete checks/tests you executed and confirmed.",
+      }),
+      remainingGaps: opt(str({ description: "Any remaining edge cases still to fix." })),
+    });
+    const goalTool: AgentTool<typeof goalParams> = {
+      name: "goal_checkpoint",
+      label: "/goal Checkpoint",
+      description:
+        "Report progress toward completing every task requirement in /goal Mode. Call with status='verified_complete' once all requirements are verified.",
+      parameters: goalParams,
+      async execute(_id, params) {
+        const done = params.status.trim().toLowerCase() === "verified_complete";
+        if (done) {
+          flags.goalVerified = true;
+          flags.goalSummary = params.verifiedChecks;
+        }
+        emit({
+          kind: "eval",
+          title: done ? "/goal verified complete" : "/goal checkpoint (in progress)",
+          detail: `Checks: ${params.verifiedChecks}${params.remainingGaps ? `\nRemaining: ${params.remainingGaps}` : ""}`.slice(
+            0,
+            1200,
+          ),
+          toolName: "goal_checkpoint",
+        });
+        return {
+          content: [
+            {
+              type: "text",
+              text: done
+                ? "Goal checkpoint marked verified_complete. You may now provide your final response."
+                : "Goal checkpoint recorded (in_progress). Continue resolving remaining gaps.",
+            },
+          ],
+          details: params,
+        };
+      },
+    };
+    tools.push(goalTool);
+  }
+
+  if (enabledModules.has("code_search")) {
+    const findParams = obj({
+      contains: opt(str({ description: "Optional substring filter on file paths." })),
+    });
+    const grepParams = obj({
+      pattern: str({ description: "Case-insensitive substring or regex pattern to search." }),
+      fileFilter: opt(str({ description: "Optional filename substring filter." })),
+    });
+
+    const findFilesTool: AgentTool<typeof findParams> = {
+      name: "find_files",
+      label: "Find Files",
+      description: "List workspace files cleanly without shelling out.",
+      parameters: findParams,
+      async execute(_id, params) {
+        const all = await sandbox.listFiles();
+        const needle = params.contains?.trim().toLowerCase();
+        const filtered = needle
+          ? all.filter((f) => f.toLowerCase().includes(needle))
+          : all;
+        return {
+          content: [{ type: "text", text: filtered.join("\n") || "(no matching files)" }],
+          details: { count: filtered.length },
+        };
+      },
+    };
+
+    const grepFilesTool: AgentTool<typeof grepParams> = {
+      name: "grep_files",
+      label: "Grep Workspace",
+      description: "Search across workspace files for matching lines with line numbers.",
+      parameters: grepParams,
+      async execute(_id, params) {
+        const all = await sandbox.listFiles();
+        const filter = params.fileFilter?.trim().toLowerCase();
+        const files = filter
+          ? all.filter((f) => f.toLowerCase().includes(filter))
+          : all;
+        let regex: RegExp;
+        try {
+          regex = new RegExp(params.pattern, "i");
+        } catch {
+          regex = new RegExp(
+            params.pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+            "i",
+          );
+        }
+        const hits: string[] = [];
+        for (const rel of files) {
+          const text = await sandbox.readFile(rel).catch(() => "");
+          const lines = text.split("\n");
+          for (let i = 0; i < lines.length; i++) {
+            if (regex.test(lines[i])) {
+              hits.push(`${rel}:${i + 1}: ${lines[i].trim()}`);
+              if (hits.length >= 60) break;
+            }
+          }
+          if (hits.length >= 60) break;
+        }
+        return {
+          content: [{ type: "text", text: hits.join("\n") || "(no matches found)" }],
+          details: { matches: hits.length },
+        };
+      },
+    };
+    tools.push(findFilesTool, grepFilesTool);
+  }
+
+  if (enabledModules.has("multi_edit")) {
+    const batchEditParams = obj({
+      edits: arr(
+        obj({
+          path: str({ description: "Workspace-relative file path." }),
+          oldText: str({ description: "Exact text to replace." }),
+          newText: str({ description: "Replacement text." }),
+        }),
+        { description: "List of atomic edits to validate and apply." },
+      ),
+    });
+    const batchEditTool: AgentTool<typeof batchEditParams> = {
+      name: "batch_edit",
+      label: "Atomic Multi-Edit",
+      description:
+        "Validate and apply multiple exact text edits across one or more files atomically.",
+      parameters: batchEditParams,
+      async execute(_id, params) {
+        // Pre-validate every edit before writing anything
+        const staged = new Map<string, string>();
+        for (const item of params.edits) {
+          const current = staged.has(item.path)
+            ? staged.get(item.path)!
+            : await sandbox.readFile(item.path);
+          if (!current.includes(item.oldText)) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: `Atomic batch_edit aborted: snippet not found in ${item.path}. No files were modified.`,
+                },
+              ],
+              details: { failedPath: item.path },
+              isError: true,
+            };
+          }
+          staged.set(item.path, current.replace(item.oldText, item.newText));
+        }
+
+        for (const [filePath, nextContent] of staged.entries()) {
+          await sandbox.writeFile(filePath, nextContent);
+          readFiles.add(filePath.replace(/^\.\//, ""));
+          onFileChanged?.(filePath);
+          emit({
+            kind: "file_change",
+            title: `batch_edit ${filePath}`,
+            detail: `Applied atomic batch update (${nextContent.length} bytes)`,
+            toolName: "batch_edit",
+          });
+        }
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Applied ${params.edits.length} edit(s) across ${staged.size} file(s).`,
+            },
+          ],
+          details: { edits: params.edits.length, files: Array.from(staged.keys()) },
+        };
+      },
+    };
+    tools.push(batchEditTool);
+  }
+
+  if (enabledModules.has("diff_inspector")) {
+    const diffParams = obj({});
+    const diffTool: AgentTool<typeof diffParams> = {
+      name: "inspect_diff",
+      label: "Inspect Workspace Diff",
+      description: "Inspect all currently modified workspace files and summary diff.",
+      parameters: diffParams,
+      async execute() {
+        const diff = await sandbox.getDiffSummary();
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                diff.changedFiles.length === 0
+                  ? "No modified files yet."
+                  : `Modified files (${diff.changedFiles.length}): ${diff.changedFiles.join(", ")}\n\n${diff.unifiedDiff}`,
+            },
+          ],
+          details: diff,
+        };
+      },
+    };
+    tools.push(diffTool);
   }
 
   if (enabledModules.has("verification_loop")) {
@@ -359,8 +635,17 @@ function buildOptionalModuleTools(options: {
       async execute(_id, params) {
         if (!isSupermemoryConfigured()) {
           const msg = "Supermemory unavailable: SUPERMEMORY_API_KEY is not configured.";
-          emit({ kind: "memory", title: "memory_search unavailable", detail: msg, toolName: "memory_search" });
-          return { content: [{ type: "text", text: msg }], details: { configured: false }, isError: true };
+          emit({
+            kind: "memory",
+            title: "memory_search unavailable",
+            detail: msg,
+            toolName: "memory_search",
+          });
+          return {
+            content: [{ type: "text", text: msg }],
+            details: { configured: false },
+            isError: true,
+          };
         }
         const adapter = createSupermemoryAdapter(memoryNamespace);
         const results = await tracePartnerCall("supermemory.search", "supermemory", () =>
@@ -389,13 +674,23 @@ function buildOptionalModuleTools(options: {
     const memorySaveTool: AgentTool<typeof saveParams> = {
       name: "memory_save",
       label: "Supermemory Save",
-      description: "Save a reusable project convention into this experiment's isolated Supermemory namespace.",
+      description:
+        "Save a reusable project convention into this experiment's isolated Supermemory namespace.",
       parameters: saveParams,
       async execute(_id, params) {
         if (!isSupermemoryConfigured()) {
           const msg = "Supermemory unavailable: SUPERMEMORY_API_KEY is not configured.";
-          emit({ kind: "memory", title: "memory_save unavailable", detail: msg, toolName: "memory_save" });
-          return { content: [{ type: "text", text: msg }], details: { configured: false }, isError: true };
+          emit({
+            kind: "memory",
+            title: "memory_save unavailable",
+            detail: msg,
+            toolName: "memory_save",
+          });
+          return {
+            content: [{ type: "text", text: msg }],
+            details: { configured: false },
+            isError: true,
+          };
         }
         const adapter = createSupermemoryAdapter(memoryNamespace);
         const saved = await tracePartnerCall("supermemory.save", "supermemory", () =>
@@ -415,7 +710,12 @@ function buildOptionalModuleTools(options: {
           resultCount: 1,
         });
         return {
-          content: [{ type: "text", text: `Saved memory ${saved.id} in namespace ${memoryNamespace}.` }],
+          content: [
+            {
+              type: "text",
+              text: `Saved memory ${saved.id} in namespace ${memoryNamespace}.`,
+            },
+          ],
           details: saved,
         };
       },
@@ -426,22 +726,43 @@ function buildOptionalModuleTools(options: {
 
   if (enabledModules.has("anchor_browser")) {
     const browserParams = obj({
-      url: str({ description: "Preview URL to inspect." }),
-      task: str({ description: "What DOM/UI/console behavior to inspect." }),
+      url: opt(
+        str({
+          description:
+            "Live preview URL to inspect (defaults to this run's live preview URL if omitted).",
+        }),
+      ),
+      task: str({ description: "What DOM/CSS/UI/console behavior to inspect." }),
     });
     const browserTool: AgentTool<typeof browserParams> = {
       name: "browser_inspect",
       label: "Anchor Browser Inspect",
-      description: "Inspect a live preview URL using Anchor Browser.",
+      description:
+        "Open a live URL in remote headless Chromium via Anchor Browser and inspect DOM, computed CSS, and interactive behavior.",
       parameters: browserParams,
       async execute(_id, params) {
+        const targetUrl = params.url?.trim() || livePreviewUrl;
+        if (!targetUrl) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: "No preview URL provided or available for this task.",
+              },
+            ],
+            details: { error: "missing_url" },
+            isError: true,
+          };
+        }
         try {
-          const result = await tracePartnerCall("anchorbrowser.inspect", "anchorbrowser", () =>
-            inspectUrlWithAnchorBrowser({ url: params.url, task: params.task }),
+          const result = await tracePartnerCall(
+            "anchorbrowser.inspect",
+            "anchorbrowser",
+            () => inspectUrlWithAnchorBrowser({ url: targetUrl, task: params.task }),
           );
           emit({
             kind: "browser",
-            title: `Anchor Browser: ${params.url}`,
+            title: `Anchor Browser: ${targetUrl}`,
             detail: result.summary.slice(0, 1000),
             toolName: "browser_inspect",
           });
@@ -451,8 +772,17 @@ function buildOptionalModuleTools(options: {
           };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          emit({ kind: "browser", title: "Anchor Browser unavailable", detail: msg, toolName: "browser_inspect" });
-          return { content: [{ type: "text", text: msg }], details: { error: msg }, isError: true };
+          emit({
+            kind: "browser",
+            title: "Anchor Browser error",
+            detail: msg,
+            toolName: "browser_inspect",
+          });
+          return {
+            content: [{ type: "text", text: msg }],
+            details: { error: msg },
+            isError: true,
+          };
         }
       },
     };
@@ -461,7 +791,7 @@ function buildOptionalModuleTools(options: {
 
   if (enabledModules.has("firecrawl_docs")) {
     const fetchParams = obj({
-      url: str({ description: "Documentation URL to scrape as Markdown." }),
+      url: str({ description: "Documentation URL to scrape as clean Markdown." }),
     });
     const searchParams = obj({
       query: str({ description: "Documentation search query." }),
@@ -469,12 +799,13 @@ function buildOptionalModuleTools(options: {
     const docsFetchTool: AgentTool<typeof fetchParams> = {
       name: "docs_fetch",
       label: "Firecrawl Fetch Docs",
-      description: "Fetch clean Markdown from an external documentation URL using Firecrawl.",
+      description:
+        "Scrape a live external documentation URL (including JS-rendered pages) into clean Markdown using Firecrawl.",
       parameters: fetchParams,
       async execute(_id, params) {
         try {
           const res = await tracePartnerCall("firecrawl.scrape", "firecrawl", () =>
-            fetchDocsWithFirecrawl(params.url),
+            fetchDocsWithFirecrawl(params.url, 12000),
           );
           emit({
             kind: "docs",
@@ -488,8 +819,17 @@ function buildOptionalModuleTools(options: {
           };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          emit({ kind: "docs", title: "Firecrawl unavailable", detail: msg, toolName: "docs_fetch" });
-          return { content: [{ type: "text", text: msg }], details: { error: msg }, isError: true };
+          emit({
+            kind: "docs",
+            title: "Firecrawl error",
+            detail: msg,
+            toolName: "docs_fetch",
+          });
+          return {
+            content: [{ type: "text", text: msg }],
+            details: { error: msg },
+            isError: true,
+          };
         }
       },
     };
@@ -501,7 +841,7 @@ function buildOptionalModuleTools(options: {
       async execute(_id, params) {
         try {
           const results = await tracePartnerCall("firecrawl.search", "firecrawl", () =>
-            searchDocsWithFirecrawl(params.query, 3),
+            searchDocsWithFirecrawl(params.query, 4),
           );
           emit({
             kind: "docs",
@@ -515,81 +855,21 @@ function buildOptionalModuleTools(options: {
           };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          emit({ kind: "docs", title: "Firecrawl search unavailable", detail: msg, toolName: "docs_search" });
-          return { content: [{ type: "text", text: msg }], details: { error: msg }, isError: true };
+          emit({
+            kind: "docs",
+            title: "Firecrawl search error",
+            detail: msg,
+            toolName: "docs_search",
+          });
+          return {
+            content: [{ type: "text", text: msg }],
+            details: { error: msg },
+            isError: true,
+          };
         }
       },
     };
     tools.push(docsFetchTool, docsSearchTool);
-  }
-
-  if (enabledModules.has("composio_github")) {
-    const ghParams = obj({
-      owner: str({ description: "GitHub repository owner." }),
-      repo: str({ description: "GitHub repository name." }),
-      issueNumber: opt(num({ description: "Optional specific issue number." })),
-    });
-    const ghTool: AgentTool<typeof ghParams> = {
-      name: "github_context",
-      label: "Composio GitHub Context",
-      description: "Fetch authorized read-only GitHub repository or issue context via Composio.",
-      parameters: ghParams,
-      async execute(_id, params) {
-        try {
-          const res = await tracePartnerCall("composio.github", "composio", () =>
-            fetchReadOnlyGitHubContext({
-              owner: params.owner,
-              repo: params.repo,
-              issueNumber: params.issueNumber,
-            }),
-          );
-          emit({
-            kind: "docs",
-            title: `Composio GitHub: ${res.repo}`,
-            detail: `Read-only action ${res.action} completed`,
-            toolName: "github_context",
-          });
-          return {
-            content: [{ type: "text", text: JSON.stringify(res.data, null, 2).slice(0, 6000) }],
-            details: { repo: res.repo, action: res.action },
-          };
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          emit({ kind: "docs", title: "Composio unavailable", detail: msg, toolName: "github_context" });
-          return { content: [{ type: "text", text: msg }], details: { error: msg }, isError: true };
-        }
-      },
-    };
-    tools.push(ghTool);
-  }
-
-  if (enabledModules.has("revyl_visual_verify")) {
-    const revylParams = obj({
-      url: str({ description: "Live preview URL to visually verify against verify.config.ts." }),
-    });
-    const revylTool: AgentTool<typeof revylParams> = {
-      name: "visual_verify",
-      label: "Revyl Visual Verify",
-      description: "Run Revyl visual verification checks defined in verify.config.ts.",
-      parameters: revylParams,
-      async execute(_id, params) {
-        const report = await tracePartnerCall("revyl.verify", "revyl", () =>
-          runRevylVisualVerification(params.url),
-        );
-        emit({
-          kind: "browser",
-          title: `Revyl visual verify: ${report.status}`,
-          detail: `${report.checks.filter((c) => c.passed).length}/${report.checks.length} checks passed`,
-          toolName: "visual_verify",
-        });
-        return {
-          content: [{ type: "text", text: JSON.stringify(report, null, 2) }],
-          details: report,
-          isError: report.status !== "passed",
-        };
-      },
-    };
-    tools.push(revylTool);
   }
 
   return tools;
@@ -605,7 +885,6 @@ export function compactMessagesSafely(
   keepRecentTurns = 6,
   maxToolResultChars = 3200,
 ): AgentMessage[] {
-  // 1. Preserve leading system messages + initial user task prompt
   let idx = 0;
   const prefix: AgentMessage[] = [];
   while (idx < messages.length && messages[idx].role === "system") {
@@ -617,7 +896,6 @@ export function compactMessagesSafely(
     idx += 1;
   }
 
-  // 2. Group remaining messages into atomic turn groups so toolCall + toolResult pairs stay intact
   const groups: AgentMessage[][] = [];
   while (idx < messages.length) {
     const current = messages[idx];
@@ -630,7 +908,6 @@ export function compactMessagesSafely(
       }
       groups.push(group);
     } else if (current.role === "toolResult") {
-      // Drop any orphaned toolResult not preceded by an assistant message
       idx += 1;
     } else {
       groups.push([current]);
@@ -643,7 +920,6 @@ export function compactMessagesSafely(
       ? groups.slice(groups.length - keepRecentTurns)
       : groups;
 
-  // 3. Truncate bulky tool outputs in older kept groups
   const compactedTail = keptGroups.flatMap((group, groupIndex) => {
     const isMostRecent = groupIndex === keptGroups.length - 1;
     if (isMostRecent) return group;
@@ -670,7 +946,7 @@ export function compactMessagesSafely(
 
 /**
  * Unified modular Pi core runner.
- * Both baseline and challenger configurations execute through this exact same
+ * Both Harness 1 and Harness 2 execute through this exact same
  * `@earendil-works/pi-agent-core` Agent loop with identical sandbox permissions
  * and budget enforcement.
  */
@@ -682,6 +958,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
 
   let modelCalls = 0;
   let toolCalls = 0;
+  let goalFollowUpsIssued = 0;
   let inputTokens: number | null = null;
   let outputTokens: number | null = null;
   let cachedTokens: number | null = null;
@@ -690,6 +967,13 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
   let finalResponse = "";
   let stoppedReason: PiRunResult["stoppedReason"] = "completed";
   let errorMessage: string | undefined;
+
+  const flags: HarnessRuntimeFlags = {
+    planRecorded: false,
+    goalVerified: false,
+    goalSummary: "",
+  };
+  const readFiles = new Set<string>();
 
   const safeEmit = (payload: PiRunEventPayload) => {
     void Promise.resolve(options.onEvent(payload)).catch(() => {});
@@ -714,7 +998,9 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
 
   const emitMetrics = () => {
     if (options.onMetricsUpdate) {
-      void Promise.resolve(options.onMetricsUpdate(snapshotMetrics())).catch(() => {});
+      void Promise.resolve(options.onMetricsUpdate(snapshotMetrics())).catch(
+        () => {},
+      );
     }
   };
 
@@ -722,11 +1008,15 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     options.testOverride ?? resolveModelAndStream(options.harness);
 
   const tools: AgentTool<any, any>[] = [
-    ...buildCoreTools(options.sandbox, safeEmit, safeFileChanged),
+    ...buildCoreTools(options.sandbox, safeEmit, readFiles, safeFileChanged),
     ...buildOptionalModuleTools({
       enabledModules,
       sandbox: options.sandbox,
+      livePreviewUrl: options.livePreviewUrl,
       memoryNamespace,
+      flags,
+      readFiles,
+      onFileChanged: safeFileChanged,
       emit: safeEmit,
       onMemoryOp: options.onMemoryOp,
     }),
@@ -746,7 +1036,10 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
 
   const agent = new Agent({
     initialState: {
-      systemPrompt: buildEffectiveSystemPrompt(options.harness),
+      systemPrompt: buildEffectiveSystemPrompt(
+        options.harness,
+        options.livePreviewUrl,
+      ),
       model,
       thinkingLevel: options.harness.model.thinkingLevel ?? "off",
       tools,
@@ -754,7 +1047,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     streamFn,
     toolExecution,
     transformContext: compactContext,
-    beforeToolCall: async ({ toolCall }) => {
+    beforeToolCall: async ({ toolCall, args }) => {
       if (toolCalls >= maxToolCalls) {
         stoppedReason = "budget_exceeded";
         return {
@@ -763,6 +1056,42 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
           terminate: true,
         };
       }
+
+      // Plan Mode enforcement: require `plan` before modifying files
+      if (
+        enabledModules.has("plan_mode") &&
+        !flags.planRecorded &&
+        (toolCall.name === "write" ||
+          toolCall.name === "edit" ||
+          toolCall.name === "batch_edit")
+      ) {
+        safeEmit({
+          kind: "thought",
+          title: `Plan Mode blocked ${toolCall.name}`,
+          detail: "Agent attempted to edit before recording a structured plan.",
+          toolName: "plan",
+        });
+        return {
+          block: true,
+          reason:
+            "Plan Mode active: call the `plan` tool with your diagnosis, target files, and verification steps before modifying files.",
+        };
+      }
+
+      // Read-Before-Edit guard
+      if (enabledModules.has("read_before_edit") && toolCall.name === "edit") {
+        const target =
+          args && typeof args === "object" && "path" in args
+            ? String((args as { path: unknown }).path).replace(/^\.\//, "")
+            : "";
+        if (target && !readFiles.has(target)) {
+          return {
+            block: true,
+            reason: `Read-Before-Edit Guard: call \`read\` on "${target}" before calling \`edit\` on it.`,
+          };
+        }
+      }
+
       toolCalls += 1;
       emitMetrics();
       safeEmit({
@@ -783,10 +1112,33 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
       });
       return undefined;
     },
-    finishTurn: async () => {
+    finishTurn: async (turn) => {
       if (modelCalls >= maxTurns) {
         stoppedReason = "budget_exceeded";
         return { action: "end" };
+      }
+      if (
+        enabledModules.has("goal_mode") &&
+        turn.toolResults.length === 0 &&
+        !flags.goalVerified &&
+        goalFollowUpsIssued < 2 &&
+        modelCalls < maxTurns - 1 &&
+        toolCalls < maxToolCalls - 2
+      ) {
+        goalFollowUpsIssued += 1;
+        safeEmit({
+          kind: "lifecycle",
+          title: `/goal Mode persistence nudge #${goalFollowUpsIssued}`,
+          detail:
+            "Agent attempted to stop before marking goal_checkpoint verified_complete; injecting verification continuation.",
+        });
+        agent.followUp({
+          role: "user",
+          content:
+            "[/goal Mode] Do not finish yet — you have not called `goal_checkpoint` with `status: 'verified_complete'`. Double-check every requirement (edge cases, CSS/UI rules, external spec details, or memory conventions), run a thorough verification test, and then call `goal_checkpoint(status='verified_complete', ...)`.",
+          timestamp: Date.now(),
+        });
+        return { action: "continue" };
       }
       return undefined;
     },
@@ -856,7 +1208,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
     safeEmit({
       kind: "lifecycle",
       title: `Pi agent started (${toolExecution}, ${tools.length} tools)`,
-      detail: `Model: ${options.harness.model.provider}/${options.harness.model.modelId} | Modules: ${options.harness.enabledModules.join(", ") || "baseline only"}`,
+      detail: `Model: ${options.harness.model.provider}/${options.harness.model.modelId} (thinking: ${options.harness.model.thinkingLevel ?? "off"}) | Modules: ${options.harness.enabledModules.join(", ") || "baseline only"}`,
     });
 
     await agent.prompt(options.taskInstructions);
@@ -877,16 +1229,7 @@ export async function runPiAgent(options: PiRunOptions): Promise<PiRunResult> {
   }
 
   return {
-    metrics: {
-      elapsedMs: Date.now() - startedAt,
-      modelCalls,
-      toolCalls,
-      inputTokens,
-      outputTokens,
-      cachedTokens,
-      reasoningTokens,
-      estimatedCostUsd,
-    },
+    metrics: snapshotMetrics(),
     finalResponse,
     stoppedReason,
     errorMessage,

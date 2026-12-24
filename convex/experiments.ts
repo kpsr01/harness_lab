@@ -441,3 +441,16 @@ export const getExperimentLiveState = query({
     };
   },
 });
+
+export const getRunPreviewSnapshot = query({
+  args: { runId: v.id("runs") },
+  handler: async (ctx, args) => {
+    const run = await ctx.db.get("runs", args.runId);
+    if (!run) return null;
+    const exp = await ctx.db.get("experiments", run.experimentId);
+    return {
+      taskSlug: exp?.taskSlug ?? "",
+      uiSnapshotJson: run.uiSnapshotJson ?? null,
+    };
+  },
+});

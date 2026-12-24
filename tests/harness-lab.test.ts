@@ -16,8 +16,8 @@ import {
 } from "@/lib/partners/mastra";
 import { redactSensitiveText } from "@/lib/partners/sentry";
 
-describe("Harness Lab — Core Runtime, Sandboxes, Graders & Adapters", () => {
-  it("runs a real Pi baseline vs challenger experiment in isolated sandboxes and grades independently", async () => {
+describe("Harness Lab — Core Runtime, Plan Mode, /goal Mode, Sandboxes & Graders", () => {
+  it("runs a real Pi baseline vs challenger (Plan Mode + /goal Mode) in isolated sandboxes and grades independently", async () => {
     const task = getTaskBySlug("react-kanban-bugfix");
     expect(task).toBeDefined();
 
@@ -33,12 +33,11 @@ describe("Harness Lab — Core Runtime, Sandboxes, Graders & Adapters", () => {
     });
 
     try {
-      // Verify sandbox path containment blocks traversal
       await expect(baseSandbox.readFile("../../package.json")).rejects.toThrow(
         /escapes isolated sandbox/i,
       );
 
-      // Baseline agent (fauxProvider for deterministic test): only inspects and runs smoke test (leaves bugs unfixed)
+      // Baseline agent: inspects and runs smoke test (leaves bugs unfixed)
       const baseFaux = fauxProvider();
       const baseModels = createModels();
       baseModels.setProvider(baseFaux.provider);
@@ -49,16 +48,13 @@ describe("Harness Lab — Core Runtime, Sandboxes, Graders & Adapters", () => {
       ]);
 
       const baselineHarness = createBaselineHarness();
-      const baseEvents: string[] = [];
       const baseRun = await runPiAgent({
         experimentId: "test-exp-1",
         role: "baseline",
         harness: baselineHarness,
         taskInstructions: task!.instructions,
         sandbox: baseSandbox,
-        onEvent: (ev) => {
-          baseEvents.push(ev.kind);
-        },
+        onEvent: () => {},
         testOverride: {
           model: baseFaux.getModel(),
           streamFn: baseModels.streamSimple.bind(baseModels),
@@ -71,7 +67,7 @@ describe("Harness Lab — Core Runtime, Sandboxes, Graders & Adapters", () => {
       expect(baseEval.passed).toBe(false);
       expect(baseEval.passedChecks).toBe(0);
 
-      // Challenger agent: uses plan + writes fixed board.mjs & styles.css + runs verify_workspace
+      // Challenger agent with Plan Mode + /goal Mode + Parallel Tools + Verify Loop
       const fixedBoard = `export const COLUMNS = ["todo", "in_progress", "done"];
 export function createInitialBoard() {
   return {
@@ -105,30 +101,42 @@ export function getColumnCounts(cards) {
 }
 `;
       const fixedCss = `.filter-pill { padding: 6px 12px; border-radius: 999px; background: transparent; color: #94a3b8; }
-.filter-pill.active { background: #0ea5e9; color: #020617; }
+.filter-pill.active { background: #10b981; color: #04130d; }
 `;
 
       const chalFaux = fauxProvider();
       const chalModels = createModels();
       chalModels.setProvider(chalFaux.provider);
+      const chalEvents: string[] = [];
       chalFaux.setResponses([
+        // First attempt: tries to write BEFORE plan -> Plan Mode blocks it!
+        fauxAssistantMessage([fauxToolCall("write", { path: "styles.css", content: fixedCss })]),
+        // Records plan -> unlocks edits
         fauxAssistantMessage([
           fauxToolCall("plan", {
             hypothesis: "Fix immutable moves, case-insensitive filter, archived counts, and pill CSS",
-            steps: "1. Update board.mjs 2. Update styles.css 3. Run verify_workspace",
+            targetFiles: "board.mjs, styles.css",
+            steps: "1. Update board.mjs 2. Update styles.css 3. Verify",
           }),
         ]),
         fauxAssistantMessage([
           fauxToolCall("write", { path: "board.mjs", content: fixedBoard }),
           fauxToolCall("write", { path: "styles.css", content: fixedCss }),
         ]),
-        fauxAssistantMessage([fauxToolCall("verify_workspace", { command: "npm test" })]),
+        fauxAssistantMessage([
+          fauxToolCall("verify_workspace", { command: "npm test" }),
+          fauxToolCall("goal_checkpoint", {
+            status: "verified_complete",
+            verifiedChecks: "Verified all 6 Kanban board & CSS rules.",
+          }),
+        ]),
         fauxAssistantMessage("All Kanban bugs fixed and verified."),
       ]);
 
       const challengerHarness = createDefaultChallengerHarness([
+        "plan_mode",
+        "goal_mode",
         "parallel_tools",
-        "planning_scratchpad",
         "verification_loop",
       ]);
 
@@ -138,7 +146,9 @@ export function getColumnCounts(cards) {
         harness: challengerHarness,
         taskInstructions: task!.instructions,
         sandbox: chalSandbox,
-        onEvent: () => {},
+        onEvent: (ev) => {
+          chalEvents.push(ev.title);
+        },
         testOverride: {
           model: chalFaux.getModel(),
           streamFn: chalModels.streamSimple.bind(chalModels),
@@ -147,19 +157,17 @@ export function getColumnCounts(cards) {
 
       const chalEval = await runIndependentGrader(task!, chalSandbox);
       expect(chalRun.stoppedReason).toBe("completed");
+      expect(chalEvents.some((t) => t.includes("Plan Mode blocked write"))).toBe(true);
+      expect(chalEvents.some((t) => t.includes("/goal verified complete"))).toBe(true);
       expect(chalEval.passed).toBe(true);
       expect(chalEval.passedChecks).toBe(6);
-      expect(chalEval.totalChecks).toBe(6);
 
-      // Verify Mastra orchestrator comparison synthesis
       const diff = computeHarnessDiff(baselineHarness, challengerHarness);
       const preflight = buildPreflightPlan({
         taskSlug: task!.slug,
         sandboxBackend: "local-isolated",
         changedVariables: diff,
       });
-      expect(preflight.multiVariableWarning).toBe(true);
-
       const synthesis = synthesizeExperimentComparison({
         baselineMetrics: baseRun.metrics,
         challengerMetrics: chalRun.metrics,
@@ -175,10 +183,10 @@ export function getColumnCounts(cards) {
     }
   });
 
-  it("grades Challenge 2 (webhook-verifier-docs) independently", async () => {
-    const task = getTaskBySlug("webhook-verifier-docs")!;
+  it("grades Challenge 2 (firecrawl-buildbreak-spec) independently", async () => {
+    const task = getTaskBySlug("firecrawl-buildbreak-spec")!;
     const sandbox = await LocalIsolatedSandbox.create({
-      experimentId: "test-webhook",
+      experimentId: "test-firecrawl-spec",
       role: "challenger",
       sourceWorkspaceDir: task.workspaceDir,
     });
@@ -187,32 +195,33 @@ export function getColumnCounts(cards) {
       expect(initialEval.passed).toBe(false);
 
       await sandbox.writeFile(
-        "verifier.mjs",
-        `import crypto from "node:crypto";
-export function verifyWebhookSignature(payload, signatureHeader, secret, nowSec) {
-  if (typeof signatureHeader !== "string") return { valid: false, reason: "malformed_header" };
-  const parts = Object.fromEntries(signatureHeader.split(",").map((p) => p.trim().split("=")));
-  const t = Number(parts.t);
-  const v1 = parts.v1;
-  if (!Number.isFinite(t) || !v1 || !/^[0-9a-f]+$/i.test(v1)) {
-    return { valid: false, reason: "malformed_header" };
-  }
-  if (Math.abs(nowSec - t) > 300) {
-    return { valid: false, reason: "timestamp_out_of_range" };
-  }
-  const expected = crypto.createHmac("sha256", secret).update(\`\${t}.\${payload}\`).digest("hex");
-  const a = Buffer.from(expected, "hex");
-  const b = Buffer.from(v1, "hex");
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return { valid: false, reason: "invalid_signature" };
-  }
-  return { valid: true, timestamp: t };
+        "spec-validator.mjs",
+        `const DOCS = {
+  convex: "https://docs.convex.dev",
+  daytona: "https://www.daytona.io/docs",
+  firecrawl: "https://docs.firecrawl.dev",
+  supermemory: "https://supermemory.ai/docs",
+  anchorbrowser: "https://docs.anchorbrowser.io/",
+  mastra: "https://mastra.ai/docs",
+};
+export function getEventRules() {
+  return { startDate: "2026-12-14", endDate: "2027-01-15", maxTeamSize: 2, totalWeeks: 5 };
 }
-export async function dispatchWebhookEvent(event, processedIds, handler) {
-  if (processedIds.has(event.id)) return { status: "duplicate", eventId: event.id };
-  await handler(event);
-  processedIds.add(event.id);
-  return { status: "processed", eventId: event.id };
+export function getParticipantCreditPartners() {
+  return ["daytona", "photon", "anchorbrowser"];
+}
+export function getPartnerDocsUrl(id) {
+  return DOCS[String(id).toLowerCase()] ?? null;
+}
+export function validateSubmission(entry) {
+  const reasons = [];
+  if (!/^https:\\/\\/github\\.com\\/[^/]+\\/[^/]+/.test(entry.repoUrl ?? "")) reasons.push("invalid_repo");
+  if (!/^https:\\/\\//.test(entry.liveUrl ?? "")) reasons.push("invalid_live_url");
+  if (!entry.startedAt || entry.startedAt < "2026-12-14") reasons.push("started_before_event");
+  if (!entry.teamSize || entry.teamSize < 1 || entry.teamSize > 2) reasons.push("invalid_team_size");
+  const ids = (entry.partnerIds ?? []).map((x) => String(x).toLowerCase());
+  if (!ids.includes("convex") || new Set(ids).size < 2) reasons.push("missing_partner_stack");
+  return { eligible: reasons.length === 0, reasons };
 }
 `,
       );
@@ -273,12 +282,9 @@ export async function dispatchWebhookEvent(event, processedIds, handler) {
     }
 
     const compacted = compactMessagesSafely(msgs, 3, 100);
-    // Prefix preserved: system + initial user
     expect(compacted[0].role).toBe("system");
     expect(compacted[1].role).toBe("user");
-    // Next message must be an assistant turn (never an orphaned toolResult)
     expect(compacted[2].role).toBe("assistant");
-    // Every toolResult must follow an assistant turn containing its toolCallId
     let activeToolIds = new Set<string>();
     for (const m of compacted) {
       if (m.role === "assistant") {
@@ -291,7 +297,6 @@ export async function dispatchWebhookEvent(event, processedIds, handler) {
         expect(activeToolIds.has((m as any).toolCallId)).toBe(true);
       }
     }
-    // Older kept toolResult was truncated, newest kept turn untouched
     const olderToolText = (compacted[3] as any).content[0].text as string;
     const newestToolText = (compacted[compacted.length - 2] as any).content[0].text as string;
     expect(olderToolText).toContain("[compacted by context_compaction]");

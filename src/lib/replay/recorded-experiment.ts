@@ -170,8 +170,9 @@ export async function launchRecordedReplayExperiment(): Promise<{
   const task = getTaskBySlug("react-kanban-bugfix")!;
   const baseline = createBaselineHarness();
   const challenger = createDefaultChallengerHarness([
+    "plan_mode",
+    "goal_mode",
     "parallel_tools",
-    "planning_scratchpad",
     "verification_loop",
   ]);
   const diff = computeHarnessDiff(baseline, challenger);

@@ -12,10 +12,9 @@ export function getPartnerReadinessList(): PartnerReadiness[] {
   const convexConfigured = hasEnv("NEXT_PUBLIC_CONVEX_URL");
   const daytonaConfigured = hasEnv("DAYTONA_API_KEY");
   const supermemoryConfigured = hasEnv("SUPERMEMORY_API_KEY");
-  const anchorConfigured = hasEnv("ANCHORBROWSER_API_KEY");
+  const anchorConfigured =
+    hasEnv("ANCHORBROWSER_API_KEY") || hasEnv("ANCHOR_API_KEY");
   const firecrawlConfigured = hasEnv("FIRECRAWL_API_KEY");
-  const composioConfigured = hasEnv("COMPOSIO_API_KEY");
-  const revylConfigured = hasEnv("REVYL_API_KEY");
   const instaboxConfigured = hasEnv("INSTABOX_API_KEY");
   const sentryConfigured = hasEnv("SENTRY_DSN") || hasEnv("NEXT_PUBLIC_SENTRY_DSN");
 
@@ -63,42 +62,22 @@ export function getPartnerReadinessList(): PartnerReadiness[] {
     {
       id: "anchorbrowser",
       name: "Anchor Browser",
-      role: "Remote browser DOM, console & visual debugging tool",
+      role: "Remote browser DOM, computed CSS & console visual debugging tool",
       configured: anchorConfigured,
       requiredEnvVars: ["ANCHORBROWSER_API_KEY"],
-      missingEnvVars: missingVars(["ANCHORBROWSER_API_KEY"]),
+      missingEnvVars: anchorConfigured ? [] : ["ANCHORBROWSER_API_KEY"],
       mode: anchorConfigured ? "live" : "unconfigured",
       docsUrl: "https://docs.anchorbrowser.io/",
     },
     {
       id: "firecrawl",
       name: "Firecrawl",
-      role: "External documentation scraping & search as clean Markdown",
+      role: "Live external documentation scraping & search as clean Markdown",
       configured: firecrawlConfigured,
       requiredEnvVars: ["FIRECRAWL_API_KEY"],
       missingEnvVars: missingVars(["FIRECRAWL_API_KEY"]),
       mode: firecrawlConfigured ? "live" : "unconfigured",
       docsUrl: "https://docs.firecrawl.dev",
-    },
-    {
-      id: "composio",
-      name: "Composio",
-      role: "Authorized read-only GitHub repository & issue context",
-      configured: composioConfigured,
-      requiredEnvVars: ["COMPOSIO_API_KEY"],
-      missingEnvVars: missingVars(["COMPOSIO_API_KEY"]),
-      mode: composioConfigured ? "live" : "unconfigured",
-      docsUrl: "https://docs.composio.dev",
-    },
-    {
-      id: "revyl",
-      name: "Revyl",
-      role: "Visual verification checks via verify.config.ts",
-      configured: revylConfigured,
-      requiredEnvVars: ["REVYL_API_KEY"],
-      missingEnvVars: missingVars(["REVYL_API_KEY"]),
-      mode: revylConfigured ? "live" : "unconfigured",
-      docsUrl: "https://docs.revyl.com",
     },
     {
       id: "instabox",
