@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
 import "./globals.css";
+import "./design-v3.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -16,12 +17,12 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Harness Lab — Build a better coding agent",
+  title: "Harness Lab — One task. Two harnesses.",
   description:
     "Design, fork, run, and independently evaluate coding-agent harnesses side by side in isolated sandboxes with real-time Convex streaming.",
 };
 
-export const viewport: Viewport = { themeColor: "#101110" };
+export const viewport: Viewport = { themeColor: "#f4f2ed" };
 
 export default function RootLayout({
   children,

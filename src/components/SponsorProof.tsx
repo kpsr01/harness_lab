@@ -14,19 +14,26 @@ const fmtTime=(run:LiveRunDoc|null|undefined)=>run?.status==="completed"&&run.me
 const fmtScore=(run:LiveRunDoc|null|undefined)=>run?.status==="completed"&&hasCompleteGrade(run.evaluation)?`${run.evaluation.passedChecks}/${run.evaluation.totalChecks}`:"—";
 
 export function SponsorLabProof({recent,partners,launching,onLoad,onReplay}:{recent:ArenaExperiment[];partners:PartnerReadiness[];launching:boolean;onLoad:(id:SponsorLabId)=>void;onReplay:(id:string)=>void}) {
-  const [selected,setSelected]=useState<SponsorLabId>("memory");
+  const [selected,setSelected]=useState<SponsorLabId>("browser");
   const lab=SPONSOR_LABS.find(l=>l.id===selected)!;
   const record=recent.find(r=>r._id===lab.record&&r.runMode==="live"&&r.status==="completed");
   const ready=partners.some(p=>p.id===lab.partner&&p.configured)&&partners.some(p=>p.id==="daytona"&&p.configured);
   const hasRecord=!!record&&hasCompleteGrade(record.baselineRun?.evaluation)&&hasCompleteGrade(record.challengerRun?.evaluation);
   const metric=lab.metric==="time"?fmtTime:fmtScore;
+  const armValues=[record?.baselineRun,record?.challengerRun].map(r=>hasRecord?(lab.metric==="time"?(r?.metrics.elapsedMs??0):(r?.evaluation?.passedChecks??0)):0);
+  const axisMax=lab.metric==="time"?Math.max(1,...armValues):Math.max(1,record?.baselineRun?.evaluation?.totalChecks??0,record?.challengerRun?.evaluation?.totalChecks??0);
   return <section className="sponsor-proof" aria-label="Example experiments">
-    <div className="sponsor-proof-kicker"><span><i/> TRY AN EXPERIMENT</span><span>01 VARIABLE</span></div>
-    <div className="sponsor-tabs" role="group" aria-label="Choose capability">{SPONSOR_LABS.map(l=>{const Icon=ICONS[l.id];return <button key={l.id} aria-pressed={selected===l.id} onClick={()=>setSelected(l.id)} disabled={launching}><Icon size={14}/><span>{l.id==="browser"?"Anchor":l.name}</span></button>})}</div>
-    <strong className="sponsor-question">{lab.title}</strong>
-    <div className="sponsor-metrics"><div><small>{lab.control}</small><b>{metric(record?.baselineRun)}</b></div><ArrowRight size={17}/><div><small>{lab.variant}</small><b>{metric(record?.challengerRun)}</b></div></div>
-    <div className="sponsor-hint">{hasRecord?(lab.id==="browser"?("Both "+fmtScore(record?.challengerRun)+" · three devices, one Anchor session"):"Independent checks passed"):lab.hint}{hasRecord&&<span> · recorded run</span>}</div>
-    <div className="sponsor-actions"><button type="button" className="sponsor-load" disabled={!ready||launching} onClick={()=>onLoad(lab.id)}>Try this <ArrowRight size={14}/></button><button type="button" disabled={launching||!hasRecord} className="sponsor-replay" onClick={()=>onReplay(lab.record)}><Play size={13}/> Replay <ArrowUpRight size={12}/></button></div>
+    <div className="sponsor-proof-kicker"><span>02</span><h2>Try an example</h2><span className={hasRecord?"example-status observed":"example-status"}><i/> {hasRecord?"Recorded evidence":"Example setup"}</span></div>
+    <div className="sponsor-tabs" role="group" aria-label="Choose capability">{SPONSOR_LABS.map(l=>{const Icon=ICONS[l.id];return <button key={l.id} aria-pressed={selected===l.id} onClick={()=>setSelected(l.id)} disabled={launching}><Icon size={16}/><span>{l.id==="browser"?"Anchor":l.name}</span></button>})}</div>
+    <div className="sponsor-experiment" key={lab.id}>
+      <div className="sponsor-experiment-heading"><span className="sponsor-partner-label">{lab.name}</span><strong className="sponsor-question">{lab.title}</strong><p>{lab.hint}</p></div>
+      <div className="sponsor-plot" aria-label={lab.metric==="time"?"Elapsed coding time":"Independent checks passed"}>
+        <header><span>{lab.metric==="time"?"Elapsed coding time":"Checks passed"}</span><span>{lab.metric==="time"?"Lower is better":"Higher is better"}</span></header>
+        {([lab.control,lab.variant] as const).map((name,i)=><div className={"proof-bar proof-bar-"+i} key={name}><div><small><span>{i===0?"A":"B"}</span> {name}</small><b>{metric(i===0?record?.baselineRun:record?.challengerRun)}</b></div><div className="proof-track"><i style={{width:(hasRecord?Math.min(100,Math.max(0,armValues[i]/axisMax*100)):0)+"%"}}/></div></div>)}
+      </div>
+      <div className="sponsor-hint">{hasRecord?(lab.id==="browser"?("Both "+fmtScore(record?.challengerRun)+" · three devices, one Anchor session"):"Independent checks passed"):"Recorded result unavailable"}{hasRecord&&<span> · single paired run</span>}</div>
+    </div>
+    <div className="sponsor-actions"><button type="button" className="sponsor-load" disabled={!ready||launching} onClick={()=>onLoad(lab.id)}>Try this <ArrowRight size={15}/></button><button type="button" disabled={launching||!hasRecord} className="sponsor-replay" onClick={()=>onReplay(lab.record)}><Play size={14}/> Replay <ArrowUpRight size={12}/></button></div>
   </section>
 }
 
