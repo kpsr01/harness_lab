@@ -4,7 +4,7 @@
 
 Two copies of the same agent get the same job. One of them also gets a tool: live docs, a web browser, or a memory of past decisions. Watch both work, guess which one passes more checks, then see the grades.
 
-[Open the app](https://harness-lab-plum.vercel.app/) (no sign-in) · [Results and how we test](docs/JUDGE_EVIDENCE.md) · [Build log](hackathon.md)
+[Open the app](https://harness-lab-plum.vercel.app/) (no sign-in) · [Watch the 57-second video](https://harness-lab-plum.vercel.app/demo/harness-lab.mp4) · [Results and how we test](docs/JUDGE_EVIDENCE.md) · [Build log](hackathon.md)
 
 ![Harness Lab](public/demo/gallery.png)
 
@@ -51,6 +51,8 @@ Sentry and Instabox adapters are in the code but are switched off in production,
 ### Reading the picture
 
 Each run is drawn as air flowing past whatever the agent did. One line is one check. A bump is a step, as wide as the time it took, and orange bumps are calls to the extra tool. After a failed step the flow shakes. At the end, lines that break up are checks the code failed. The drawing comes straight from the recorded steps ([`src/lib/trace`](src/lib/trace)).
+
+![The project memory test after the guess: 3 of 6 checks without memory, 6 of 6 with it](public/demo/single-module-proof.png)
 
 ## Run it yourself
 
