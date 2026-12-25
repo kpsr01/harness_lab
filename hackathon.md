@@ -104,3 +104,6 @@ Rebuilt the comparison workbench into a task-first technical notebook: warm pape
 
 ### Dec 25 IST — experiment workflow and live clock
 Replaced the boxed setup with one symmetric configuration matrix. Both harnesses can independently toggle all twelve modules, copy A to B, reset their modules and open per-lane settings. Task changes preserve the configured harnesses; explicit example presets set both. Three compact example rows lead to real recorded evidence. The comparison now presents a single result strip and one Activity / Verification / Workspace view; partner receipts and detailed analysis remain inspectable. Both live elapsed clocks advance from recorded lane start timestamps locally rather than waiting for Convex events, then use persisted metrics once terminal. Four dedicated elapsed-time tests cover ticking, recorded playback and terminal behavior. No provider, worker, grading, authentication or quota changes.
+
+### Dec 25 IST — partner visibility and viewport polish
+Prioritized the direct Anchor Browser, Firecrawl and Supermemory tools in both compact and full configuration matrices; paired each with a lightly brand-accented recorded comparison in the same order. Moved fixed Pi core inclusion into the matrix header and compacted responsive default spacing; full module and experiment-option expansions remain scrollable.

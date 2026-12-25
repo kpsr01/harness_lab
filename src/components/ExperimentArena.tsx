@@ -30,7 +30,9 @@ const TASK_SUMMARIES: Record<string,string> = {
   "firecrawl-buildbreak-spec":"Turn live documentation into a working validator.",
   "react-kanban-memory-followup":"Implement undo/redo using prior architecture decisions.",
 };
-const FEATURE_ORDER: ModuleId[] = ["anchor_browser", "firecrawl_docs", "supermemory", "verification_loop", "code_search"];
+const SPONSOR_ORDER: ModuleId[] = ["anchor_browser", "firecrawl_docs", "supermemory"];
+const FEATURE_ORDER: ModuleId[] = [...SPONSOR_ORDER, "verification_loop", "code_search"];
+const orderedIds = [...FEATURE_ORDER,...MODULE_LIST.map(m=>m.id).filter(id=>!FEATURE_ORDER.includes(id))];
 const SHORT: Partial<Record<ModuleId,string>> = {
   anchor_browser:"Inspect the running UI", firecrawl_docs:"Fetch live documentation",
   supermemory:"Recall project decisions", verification_loop:"Run checks and retry", code_search:"Find relevant source",
@@ -68,11 +70,11 @@ export function ExperimentArena({
   const ready=(id:ModuleId)=>{const mod=MODULE_LIST.find(m=>m.id===id);return !mod?.partnerId||partners.some(p=>p.id===mod.partnerId&&p.configured);};
   const activeIds=new Set([...baseline.enabledModules,...challenger.enabledModules]);
   const ids=[...new Set([...FEATURE_ORDER,...activeIds])];
-  const visible=allModules?MODULE_LIST:ids.map(id=>MODULE_LIST.find(m=>m.id===id)!).filter(Boolean);
+  const visible=(allModules?orderedIds:ids).map(id=>MODULE_LIST.find(m=>m.id===id)!).filter(Boolean);
   const canLaunch=(!!activeTask||customReady)&&authenticated&&launchReady&&!launching;
   const readyCount=partners.filter(p=>p.configured).length;
   const roles=["baseline","challenger"] as const;
-  return <main id="main-content" className="lab4">
+  return <main id="main-content" className={`lab4 ${allModules||optionsOpen||visible.length>FEATURE_ORDER.length?"lab4-expanded":"lab4-compact"}`}>
     <div className="lab4-heading">
       <div><h1>New experiment</h1><p>Same coding task. Two agents. Find what works.</p></div>
       <button className="lab4-text-action" onClick={onModelKeys}><Settings2 size={15}/> Models &amp; API keys</button>
@@ -91,14 +93,13 @@ export function ExperimentArena({
         </div>
         {(activeTask||customReady)&&<p className="lab4-task-description">{activeTask ? TASK_SUMMARIES[activeTask.slug]??activeTask.description : customTitle}</p>}
         <div className="lab4-matrix">
-          <div className="lab4-matrix-head"><div className="lab4-feature-head"><span>Configuration</span><button className="lab4-text-action" onClick={onCopyHarness} disabled={launching}>Copy A → B</button></div>
+          <div className="lab4-matrix-head"><div className="lab4-feature-head"><span>Configuration</span><small className="lab4-core-inline" title="Included Pi tools: read, write, edit, bash"><Check size={11}/> Pi core included</small><button className="lab4-text-action" onClick={onCopyHarness} disabled={launching}>Copy A → B</button></div>
             {roles.map((role,i)=>{const h=i===0?baseline:challenger;return <div className="lab4-arm" key={role}>
               <div className="lab4-arm-title"><span className={"lab4-letter "+(i===0?"a":"b")}>{i===0?"A":"B"}</span><strong>Harness {i+1}</strong><button title={"Reset "+(i===0?"Harness 1":"Harness 2")+" modules"} aria-label={"Reset Harness "+(i+1)+" modules"} className="lab4-icon" onClick={()=>onResetHarness(role)} disabled={launching}><RotateCcw size={13}/></button></div>
               <button className="lab4-text-action lab4-arm-model" onClick={onModelKeys}>{modelName(h)} <ChevronDown size={12}/></button>
             </div>})}
           </div>
-          <div className="lab4-row lab4-core"><div><strong>Core</strong><small>Pi · read / write / edit / bash</small></div>{roles.map(r=><div key={r} className="lab4-cell"><span className="lab4-core-check"><Check size={14}/> Included</span></div>)}</div>
-          {visible.map(m=><div className={"lab4-row "+(baseline.enabledModules.includes(m.id)!==challenger.enabledModules.includes(m.id)?"different":"")} key={m.id}>
+          {visible.map(m=><div className={"lab4-row "+(baseline.enabledModules.includes(m.id)!==challenger.enabledModules.includes(m.id)?"different":"")} key={m.id} data-partner={SPONSOR_ORDER.includes(m.id)?m.partnerId:undefined}>
             <div className="lab4-feature"><strong>{m.shortLabel}</strong><small>{SHORT[m.id]??m.effectSummary}</small></div>
             {roles.map((role,i)=>{const h=i===0?baseline:challenger;const selected=h.enabledModules.includes(m.id);const configured=ready(m.id);return <div className="lab4-cell" key={role}>
               <button type="button" className={"lab4-switch "+(selected?"on":"")} role="switch" aria-label={`Harness ${i+1}: ${m.shortLabel}`} aria-checked={selected} disabled={launching||(!configured&&!selected)} title={!configured?"Provider not configured":m.effectSummary} onClick={()=>onToggleModule(role,m.id)}><span/></button>
@@ -122,11 +123,11 @@ export function ExperimentArena({
       </section>
       <aside className="lab4-examples" aria-label="Example experiments">
         <header><h2>Start from an example</h2><p>Real recorded comparisons</p></header>
-        {[...SPONSOR_LABS].reverse().map(lab=>{
+        {SPONSOR_ORDER.map(id=>SPONSOR_LABS.find(lab=>lab.module===id)!).map(lab=>{
           const record=recent.find(r=>r._id===lab.record&&r.runMode==="live"&&r.status==="completed");
           const metric=metricFor(lab,record);
           const available=partners.some(p=>p.id===lab.partner&&p.configured)&&partners.some(p=>p.id==="daytona"&&p.configured);
-          return <article key={lab.id} className="lab4-example">
+          return <article key={lab.id} className="lab4-example" data-partner={lab.partner}>
             <div className="lab4-example-provider">{lab.name}</div>
             <h3>{lab.title}</h3>
             {metric?<><div className="lab4-example-metric"><span>{metric.values[0]}</span><ArrowRight size={15}/><strong>{metric.values[1]}</strong></div><small>{metric.note}</small></>:<small>Recorded result unavailable</small>}
