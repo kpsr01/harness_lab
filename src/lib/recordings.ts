@@ -1,4 +1,5 @@
 import { ConvexHttpClient } from "convex/browser";
+import { cache } from "react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { EXAMPLES } from "@/lib/modules/examples";
@@ -10,7 +11,7 @@ import type { Recording } from "@/components/Showcase";
 const SOURCE = process.env.HARNESS_LAB_RECORDINGS_URL || "https://colorful-narwhal-887.convex.cloud";
 
 /** Read the recorded examples once on the server, so the first paint has them. */
-export async function loadRecordings(): Promise<Record<string, Recording>> {
+export const loadRecordings = cache(async function loadRecordings(): Promise<Record<string, Recording>> {
   const convex = new ConvexHttpClient(SOURCE, { logger: false });
   const found = await Promise.all(EXAMPLES.map(async ({ record }): Promise<Recording | null> => {
     try {
@@ -24,4 +25,4 @@ export async function loadRecordings(): Promise<Record<string, Recording>> {
     } catch { return null; }
   }));
   return Object.fromEntries(found.filter(item => item !== null).map(item => [item.id, item]));
-}
+});

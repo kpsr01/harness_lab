@@ -14,7 +14,7 @@ import { taskName } from "@/lib/copy";
 import type { ModelProvider, ModuleId, PartnerReadiness } from "@/lib/types/harness";
 
 const REPO = "https://github.com/kpsr01/harness_lab";
-type View = { at: "home" } | { at: "run"; id: string } | { at: "tune"; id?: string };
+export type View = { at: "home" } | { at: "run"; id: string } | { at: "tune"; id?: string };
 interface OwnRun { id: string; label: string }
 interface Series { plan: LaunchPlan; total: number; done: Settled[] }
 
@@ -30,8 +30,8 @@ function viewFromUrl(): View {
 }
 const urlOf = (view: View) => view.at === "run" ? `/?experiment=${encodeURIComponent(view.id)}` : view.at === "tune" ? `/?evolution${view.id ? `=${encodeURIComponent(view.id)}` : ""}` : "/";
 
-export function App({ recordings }: { recordings: Record<string, Recording | undefined> }) {
-  const [view, setView] = useState<View>({ at: "home" });
+export function App({ recordings, initialView }: { recordings: Record<string, Recording | undefined>; initialView: View }) {
+  const [view, setView] = useState<View>(initialView);
   const [partners, setPartners] = useState<PartnerReadiness[]>([]);
   const [providers, setProviders] = useState<Partial<Record<ModelProvider, { configured: boolean }>>>({});
   const [sessionReady, setSessionReady] = useState(false);

@@ -56,6 +56,16 @@ export function Showcase({ recordings, ready, busy, onRun, onOpen, onBuild }: {
     return () => clearTimeout(timer);
   }, [guess, selected]);
 
+  const moveTab = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const { key } = event;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+    event.preventDefault();
+    const target = key === "Home" ? 0 : key === "End" ? EXAMPLES.length - 1 : (index + (key === "ArrowRight" ? 1 : -1) + EXAMPLES.length) % EXAMPLES.length;
+    const id = EXAMPLES[target].id;
+    setSelected(id);
+    document.getElementById(`tab-${id}`)?.focus();
+  };
+
   const decide = (pick: Pick | "skipped") => {
     setSeen(current => ({ ...current, [selected]: pick }));
     if (pick !== "skipped") cast({ experimentId: example.record as Id<"experiments">, visitor: visitorId(), pick }).catch(() => {});
@@ -70,7 +80,7 @@ export function Showcase({ recordings, ready, busy, onRun, onOpen, onBuild }: {
       <p>Two copies of the same agent did the same job. One had a tool the other didn’t.</p>
     </div>
     <div className="tool-tabs" role="tablist" aria-label="Extra tool">
-      {EXAMPLES.map(item => <button key={item.id} type="button" role="tab" id={`tab-${item.id}`} aria-selected={item.id === selected} aria-controls="showcase-run" onClick={() => setSelected(item.id)}>
+      {EXAMPLES.map((item, index) => <button key={item.id} type="button" role="tab" id={`tab-${item.id}`} aria-selected={item.id === selected} aria-controls="showcase-run" tabIndex={item.id === selected ? 0 : -1} onKeyDown={event => moveTab(event, index)} onClick={() => setSelected(item.id)}>
         <strong>{TOOLS[item.module].name}</strong><span>{TOOLS[item.module].by}</span>
       </button>)}
     </div>
