@@ -259,3 +259,22 @@
   .lab4-compact .lab4-integrations{padding-top:6px}
   .lab4-compact .lab4-footer{margin-top:7px;padding-top:5px;font-size:10px;line-height:1.35}
 }
+/* Keep all primary controls and evidence in view on tablet/phone; no forced overflow hiding. */
+@media(min-width:700px) and (max-width:850px){
+ .lab4-compact .lab4-body{grid-template-columns:minmax(0,1fr) minmax(180px,29%);gap:16px}
+ .lab4-compact .lab4-examples{display:block;border-top:0;border-left:1px solid var(--border-subtle);padding:0 0 0 12px}
+ .lab4-compact .lab4-examples header{display:block}
+ .lab4-compact .lab4-examples header p{margin-top:3px}
+ .lab4-compact .lab4-matrix-head,.lab4-compact .lab4-row{grid-template-columns:minmax(0,1fr) minmax(104px,27%) minmax(104px,27%)}
+ .lab4-compact .lab4-arm-title strong{font-size:11px}.lab4-compact .lab4-arm-title{gap:3px}
+ .lab4-compact .lab4-arm-model{font-size:10px}
+ .lab4-compact .lab4-arm{padding-inline:5px}
+ .lab4-compact .lab4-example[data-partner]{padding:8px 9px;margin-bottom:6px}
+}
+@media(max-width:550px) and (max-height:900px){.lab4-compact .lab4-footer{display:none}.lab4-compact{padding-bottom:5px}}
+@media(max-width:550px) and (max-height:820px){
+ .lab4-compact .lab4-heading p,.lab4-compact .lab4-task-description{display:none}
+ .lab4-compact .lab4-heading{margin-bottom:10px}
+ .lab4-compact .lab4-task{margin-bottom:8px}
+ .lab4-compact .lab4-launch{padding-top:7px}
+}
