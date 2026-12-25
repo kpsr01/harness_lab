@@ -569,7 +569,7 @@ export function SideBySideUiPreview({
       }
       return manualView;
     }
-    if (hasRenderableUi && taskSlug === "react-kanban-bugfix") return "ui";
+    if (hasRenderableUi) return "ui";
     return defaultNonUiView;
   }, [manualView, hasRenderableUi, defaultNonUiView, taskSlug]);
 
@@ -606,10 +606,10 @@ export function SideBySideUiPreview({
     baselineRun?.status === "running" ||
     baselineRun?.status === "provisioning" ||
     challengerRun?.status === "running" ||
-    challengerRun?.status === "provisioning";
+    challengerRun?.status === "provisioning" || baselineRun?.status === "grading" || challengerRun?.status === "grading";
 
   const workspace = (
-    <section className="panel-card" style={{ padding: 14 }}>
+    <section className="cmp-sandbox">
       <div
         style={{
           display: "flex",
@@ -617,7 +617,7 @@ export function SideBySideUiPreview({
           alignItems: "center",
           justifyContent: "space-between",
           gap: 10,
-          marginBottom: 12,
+          marginBottom: 0,
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -628,8 +628,8 @@ export function SideBySideUiPreview({
           )}
           <h2 style={{ margin: 0, fontSize: 15 }}>
             {hasRenderableUi
-              ? "Side-by-Side Live UI Render"
-              : "Side-by-side code & workspace"}
+              ? "Live preview"
+              : "Captured workspace"}
           </h2>
           <span className={`badge ${isEitherRunning ? "badge-emerald" : ""}`}>
             {isEitherRunning
@@ -646,7 +646,7 @@ export function SideBySideUiPreview({
           )}
         </div>
 
-        <div className="segmented">
+        <div className="cmp-sandbox-tabs">
           {hasRenderableUi && (
             <button
               type="button"
@@ -686,7 +686,7 @@ export function SideBySideUiPreview({
 
       {/* Live UI Behavior & Visual Diff Strip (computed directly from real sandbox files) */}
       {hasRenderableUi && kanbanDeltas.length > 0 && effectiveView === "ui" && (
-        <div className="ui-delta-strip" aria-label="Source heuristics only, not verified browser checks">
+        <details className="cmp-source-heuristics"><summary>Source heuristics (not browser-verified)</summary><div className="ui-delta-strip" aria-label="Source heuristics only, not verified browser checks">
           <div className="source-heuristic-label">Source heuristics only · verify behavior in the preview or grader.</div>
           {kanbanDeltas.map((d) => {
             const differs = d.h1Ok !== d.h2Ok;
@@ -710,7 +710,7 @@ export function SideBySideUiPreview({
               </div>
             );
           })}
-        </div>
+        </div></details>
       )}
 
       <div className="arena-grid">
@@ -733,10 +733,5 @@ export function SideBySideUiPreview({
       </div>
     </section>
   );
-  // Completed backend tasks should lead with the measured result; full code and
-  // terminal outputs are still available without taking over the first screen.
-  if (!hasRenderableUi && !isEitherRunning) {
-    return <details className="demo-result-detail"><summary><Code2 size={16}/> Code &amp; workspace</summary><div>{workspace}</div></details>;
-  }
   return workspace;
 }

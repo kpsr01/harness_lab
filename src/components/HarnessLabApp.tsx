@@ -35,13 +35,14 @@ import type { TrialProposal } from "@/lib/analysis/trace-xray";
 import { ExperimentDebrief } from "@/components/ExperimentDebrief";
 import { SponsorReceipts } from "@/components/SponsorProof";
 import { createSponsorLab, type SponsorLabId } from "@/lib/modules/sponsor-labs";
-import { ExperimentArena, ExperimentScorecard, moduleTitle } from "@/components/ExperimentArena";
+import { ExperimentArena, moduleTitle } from "@/components/ExperimentArena";
+import { ExperimentScorecard } from "@/components/ExperimentScorecard";
+import { ComparisonWorkspace } from "@/components/ComparisonWorkspace";
 import { hasCompleteGrade } from "@/lib/grader/validity";
 import { buildAblationPair, summarizeAblationTrials } from "@/lib/modules/ablation";
 import { ExportModal } from "@/components/ExportModal";
 import { PartnerStackModal } from "@/components/PartnerStackModal";
-import { RunLane, type LiveRunDoc } from "@/components/RunLane";
-import { SideBySideUiPreview } from "@/components/SideBySideUiPreview";
+import type { LiveRunDoc } from "@/components/RunLane";
 import {
   computeHarnessDiff,
   createBaselineHarness,
@@ -246,7 +247,6 @@ export function HarnessLabApp() {
     useState<Id<"experiments"> | null>(null);
   const [launching, setLaunching] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
-  const [showToolComparison, setShowToolComparison] = useState(false);
 
   // Modals
   const [showHistory, setShowHistory] = useState(false);
@@ -339,19 +339,6 @@ export function HarnessLabApp() {
     const task = tasks.find((t) => t.slug === slug);
     if (task) {
       setMemoryMode(task.defaultMemoryMode ?? "cold");
-      const recommended = task.recommendedModules ?? [];
-      const ready = recommended.filter(id=>{const partner=MODULE_LIST.find(m=>m.id===id)?.partnerId;return !partner || partners.some(p=>p.id===partner&&p.configured);});
-      const preferred = (["anchor_browser","firecrawl_docs","supermemory","verification_loop","code_search"] as ModuleId[]).find(id=>ready.includes(id));
-      const rec: ModuleId[] = [preferred ?? ready[0] ?? "verification_loop"];
-      setChallenger((prev) => ({
-        ...prev,
-        version: prev.version + 1,
-        enabledModules: [...rec],
-        moduleOptions: Object.fromEntries(MODULE_LIST.filter((module) => rec.includes(module.id)).map((module) => [module.id, prev.moduleOptions[module.id] ?? { ...module.defaultOptions }])),
-        toolExecutionMode: rec.includes("parallel_tools")
-          ? "parallel"
-          : "sequential",
-      }));
     }
   };
 
@@ -450,7 +437,6 @@ export function HarnessLabApp() {
     setSelectedExperimentId(id as Id<"experiments">);
     setViewingReplay(replay);
     setFocusedEvidenceId(null);
-    setShowToolComparison(false);
     setShowEvidence(false);
     setShowHistory(false);
     setStep(5);
@@ -659,7 +645,7 @@ export function HarnessLabApp() {
       (!customTask.githubRepo || (customTask.githubRepo.repository.trim() && /^[0-9a-f]{40}$/i.test(customTask.githubRepo.commitSha))));
 
   return (
-    <div className="studio-shell">
+    <div className="studio-shell ux4-shell">
       {/* Minimal Studio Top Bar */}
       <header className="studio-nav">
         <button
@@ -675,12 +661,12 @@ export function HarnessLabApp() {
         </button>
 
         <nav className="demo-nav-tabs" aria-label="Main navigation">
-          <button className={step!==6?"selected":""} aria-current={step!==6?"page":undefined} disabled={study?.status==="running"} onClick={goHome}>Compare</button>
+          <button className={step!==6?"selected":""} aria-current={step!==6?"page":undefined} disabled={study?.status==="running"} onClick={goHome}>Experiments</button>
           <button className={step===6?"selected":""} aria-current={step===6?"page":undefined} disabled={study?.status==="running"} onClick={goEvolution}>Evolution</button>
         </nav>
-        <div className="nav-actions demo-nav-actions"><button type="button" className="btn btn-ghost" disabled={study?.status==="running"} onClick={()=>setShowHistory(true)}><History size={16}/><span>History</span></button></div>
+        <div className="nav-actions demo-nav-actions"><button type="button" className="btn btn-ghost" aria-label="History" disabled={study?.status==="running"} onClick={()=>setShowHistory(true)}><History size={16}/><span>History</span></button></div>
       </header>
-      {step>=1 && step<=4 && <nav className="demo-setup-nav" aria-label="Advanced setup steps"><button className="btn btn-ghost" onClick={goHome}><ArrowLeft size={14}/> Compare</button>{STEPS.filter(s=>s.id<=4).map(s=><button key={s.id} type="button" className={`step-pill ${step===s.id?"active":""}`} onClick={()=>setStep(s.id)}><span className="step-num">{s.id}</span>{s.label}</button>)}</nav>}
+      {step>=1 && step<=4 && <nav className="demo-setup-nav" aria-label="Advanced setup steps"><button className="btn btn-ghost" onClick={goHome}><ArrowLeft size={14}/> Experiment</button>{STEPS.filter(s=>s.id<=4).map(s=><button key={s.id} type="button" className={`step-pill ${step===s.id?"active":""}`} onClick={()=>setStep(s.id)}><span className="step-num">{s.id}</span>{s.label}</button>)}</nav>}
       {bannerError && <div role="alert" className="global-error"><AlertTriangle size={17}/><span>{bannerError}</span><button className="btn btn-ghost" onClick={() => setBannerError(null)} aria-label="Dismiss error"><X size={15}/></button></div>}
       {step === 0 && <>
         <ExperimentArena
@@ -689,10 +675,13 @@ export function HarnessLabApp() {
           recent={(recentExperiments ?? []).filter((entry) => entry.baselineRun && entry.challengerRun) as unknown as import("@/components/ExperimentArena").ArenaExperiment[]}
           loading={!loaded} launching={launching || study?.status === "running"} launchReady={launchReady} authenticated={canRun}
           isolatedModule={isolatedModule} publishDemo={!memorySourceId && publishDemo} onPublishDemo={(publish) => { if (!memorySourceId) setPublishDemo(publish); }} onStudy={handleLaunchStudy}
-          onChooseTask={(slug) => { handleSelectTask(slug); if(slug==="custom")setStep(1); }} onToggleModule={(id) => toggleModule("challenger", id)}
+          onChooseTask={(slug) => { handleSelectTask(slug); if(slug==="custom")setStep(1); }} onToggleModule={toggleModule}
           onIsolateModule={isolateModule} onLaunch={handleLaunchLive} onConfigure={() => setStep(1)} onModelKeys={() => setStep(2)}
           onOpenExperiment={(id) => { setStudy(null); openExperiment(id, undefined, true); }}
           onPartners={() => setShowPartners(true)} onSponsorLab={loadSponsorLab}
+          onCustomize={role => setStep(role === "baseline" ? 3 : 4)} onCopyHarness={handleForkHarness1To2}
+          onResetHarness={role => { setIsolatedModule(null); const reset = (h: HarnessConfig): HarnessConfig => ({ ...h, version: h.version + 1, enabledModules: [], moduleOptions: {}, toolExecutionMode: "sequential" }); if(role==="baseline")setBaseline(reset);else setChallenger(reset); }}
+          customReady={selectedTaskSlug==="custom"&&!!canProceedStep1} customTitle={customTask.title}
         />
       </>}
       {step === 6 && <EvolutionLab tasks={tasks} partners={partners} providers={providers} authenticated={canRun} workerConfigured={session.workerConfigured} onHome={goHome} onOpenExperiment={openExperiment} initialStudyId={evolutionId} onStudyNavigate={id=>setEvolutionId(id||undefined)} recordedEvidence={(recentExperiments??[]).find(e=>e.runMode==="live"&&e.status==="completed"&&e.baselineRun&&e.challengerRun) as unknown as import("@/components/ExperimentArena").ArenaExperiment|undefined} />}
@@ -1358,83 +1347,22 @@ export function HarnessLabApp() {
           </section>}
           {liveState===undefined&&<div className="panel-card" role="status">Loading experiment evidence…</div>}
           {liveState&&<>
-          <ExperimentScorecard baseline={(liveState?.baselineRun as LiveRunDoc | null) ?? null} challenger={(liveState?.challengerRun as LiveRunDoc | null) ?? null} running={isRunning} replay={viewingReplay || liveState?.experiment.runMode === "replay"} legacyReplay={liveState?.experiment.runMode === "replay"} />
+          <ExperimentScorecard baseline={(liveState?.baselineRun as LiveRunDoc | null) ?? null} challenger={(liveState?.challengerRun as LiveRunDoc | null) ?? null} running={isRunning} replay={(!isRunning && viewingReplay) || liveState?.experiment.runMode === "replay"} legacyReplay={liveState?.experiment.runMode === "replay"} />
 
+
+
+          <ComparisonWorkspace key={activeExperimentId ?? "none"} taskSlug={liveState.experiment.taskSlug ?? selectedTaskSlug}
+            baselineRun={(liveState.baselineRun as LiveRunDoc|null)??null} challengerRun={(liveState.challengerRun as LiveRunDoc|null)??null}
+            baselineEvents={archive.baselineEvents} challengerEvents={archive.challengerEvents} running={isRunning} legacyReplay={liveState.experiment.runMode==="replay"} />
           <SponsorReceipts key={activeExperimentId ?? "none"} baseline={(liveState?.baselineRun as LiveRunDoc|null)??null} challenger={(liveState?.challengerRun as LiveRunDoc|null)??null} baselineEvents={archive.baselineEvents} challengerEvents={archive.challengerEvents} legacyReplay={liveState.experiment.runMode==="replay"} running={isRunning}/>
-
-          {/* SIDE-BY-SIDE LIVE UI & SANDBOX DIFF */}
-          {liveState && <SideBySideUiPreview
-            key={activeExperimentId ?? "none"}
-            taskSlug={liveState?.experiment.taskSlug ?? selectedTaskSlug}
-            baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
-            challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
-            baselineEvents={archive.baselineEvents}
-            challengerEvents={archive.challengerEvents}
-          />}
-          {!isRunning && liveState.experiment.runMode==="live" && <details className="demo-result-detail"><summary><Sparkles size={16}/> Comparison analysis</summary><div><ExperimentDebrief key={activeExperimentId ?? "none"} experimentId={activeExperimentId} readToken={privateReadToken} authenticated={canRun} state={completeLiveState ?? null} onEvidence={(id) => { setFocusedEvidenceId(id); setShowEvidence(true); window.setTimeout(()=>document.getElementById("harness-xray")?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 50); }} /></div></details>}
-          {liveState&&<section className="panel-card" style={{padding:14}}><button type="button" className="btn btn-ghost" aria-expanded={showEvidence} onClick={()=>setShowEvidence(v=>!v)}>{showEvidence?<ChevronDown size={16}/>:<ChevronRight size={16}/>} <Sparkles size={15}/> Context & agent timeline</button>{showEvidence&&<>
+          {!isRunning && liveState.experiment.runMode==="live" && <details className="cmp-detail"><summary>Comparison analysis</summary><div><ExperimentDebrief key={activeExperimentId ?? "none"} experimentId={activeExperimentId} readToken={privateReadToken} authenticated={canRun} state={completeLiveState ?? null} onEvidence={(id) => { setFocusedEvidenceId(id); setShowEvidence(true); window.setTimeout(()=>document.getElementById("harness-xray")?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 50); }} /></div></details>}
+          {liveState&&<section className="cmp-detail"><button type="button" className="cmp-detail-toggle" aria-expanded={showEvidence} onClick={()=>setShowEvidence(v=>!v)}>{showEvidence?<ChevronDown size={16}/>:<ChevronRight size={16}/>} Context & agent timeline</button>{showEvidence&&<>
           <ContextMicroscope key={activeExperimentId ?? "none"} baselineEvents={archive.baselineEvents} challengerEvents={archive.challengerEvents}/>
           <HarnessXRay key={activeExperimentId ?? "none"} baselineRun={(liveState?.baselineRun as LiveRunDoc | null) ?? null} challengerRun={(liveState?.challengerRun as LiveRunDoc | null) ?? null} baselineEvents={archive.baselineEvents} challengerEvents={archive.challengerEvents} runMode={viewingReplay || liveState?.experiment.runMode === "replay" ? "replay" : "live"} legacyReplay={liveState?.experiment.runMode === "replay"} focusedEvidenceId={focusedEvidenceId} active={isRunning} availableModules={MODULE_LIST.filter((module) => !module.partnerId || partnerMap.get(module.partnerId)?.configured).map((module) => module.id)} onPrepareTrial={canPrepareHistorical ? prepareHistoricalTrial : undefined} onPromote={canPrepareHistorical ? promoteHistorical : undefined} />
           </>}</section>}
           {archive.hasOlder && <button className="btn" disabled={archive.loading} onClick={archive.loadOlder}>{archive.loading?"Loading…":"Load earlier events"}</button>}
           {archive.error && <p role="alert">{archive.error}</p>}
           {archive.capped && <p className="badge badge-amber">Trace display capped at 1,600 events per lane. Older events remain in the stored record.</p>}
-          {/* TOP EXPANDABLE TOGGLE: Tool Calls & Live Trace Comparison (collapsed by default with light-blur peek) */}
-          <section className="panel-card" style={{ padding: 14 }}>
-            <button
-              type="button"
-              aria-expanded={showToolComparison}
-              onClick={() => setShowToolComparison((v) => !v)}
-              style={{
-                width: "100%",
-                background: "transparent",
-                border: "none",
-                color: "var(--text-primary)",
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-                cursor: "pointer",
-                padding: 0,
-                textAlign: "left",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                {showToolComparison ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                <Terminal size={15} />
-                <span style={{ fontSize: 14, fontWeight: 600 }}>
-                  Tool calls &amp; logs
-                </span>
-                <span className="badge mono">
-                  {showToolComparison ? "Collapse" : "Expand"}
-                </span>
-              </div>
-
-
-            </button>
-
-            {showToolComparison ? (
-              <div className="arena-grid" style={{ marginTop: 14 }}>
-                <RunLane
-                  role="baseline"
-                  run={(liveState?.baselineRun as LiveRunDoc | null) ?? null}
-                  events={archive.baselineEvents}
-                  placeholderTitle={baseline.name}
-                  placeholderModules={baseline.enabledModules}
-                />
-                <RunLane
-                  role="challenger"
-                  run={(liveState?.challengerRun as LiveRunDoc | null) ?? null}
-                  events={archive.challengerEvents}
-                  placeholderTitle={challenger.name}
-                  placeholderModules={challenger.enabledModules}
-                />
-              </div>
-            ) : null}
-          </section>
-
-
           </>}
         </main>
       )}

@@ -3,6 +3,7 @@ import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { ConvexClientProvider } from "@/components/ConvexClientProvider";
 import "./globals.css";
 import "./design-v3.css";
+import "./design-v4.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -22,7 +23,7 @@ export const metadata: Metadata = {
     "Design, fork, run, and independently evaluate coding-agent harnesses side by side in isolated sandboxes with real-time Convex streaming.",
 };
 
-export const viewport: Viewport = { themeColor: "#f4f2ed" };
+export const viewport: Viewport = { themeColor: "#fafafa" };
 
 export default function RootLayout({
   children,

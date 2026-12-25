@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   XCircle,
@@ -70,11 +70,6 @@ export interface LiveEventDoc {
   payloadJson?: string;
 }
 
-function formatDuration(ms: number): string {
-  if (!ms) return "—";
-  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
-}
-
 function formatTokens(
   input: number | null,
   output: number | null,
@@ -87,21 +82,6 @@ function formatTokens(
     return `${inStr} / ${outStr} (${Math.round(cached / 1000)}k cache)`;
   }
   return `${inStr} / ${outStr}`;
-}
-
-function formatCost(cost: number | null): string {
-  if (cost === null) return "N/A";
-  return `$${cost.toFixed(4)}`;
-}
-
-function statusBadgeClass(status: string): string {
-  if (status === "completed") return "badge badge-emerald";
-  if (status === "running" || status === "provisioning" || status === "grading") {
-    return "badge badge-cyan";
-  }
-  if (status === "failed") return "badge badge-rose";
-  if (status === "cancelled") return "badge badge-amber";
-  return "badge";
 }
 
 function EventIcon({ kind }: { kind: string }) {
@@ -126,250 +106,55 @@ function EventIcon({ kind }: { kind: string }) {
 }
 
 export function RunLane({
-  role,
-  run,
-  events,
-  placeholderTitle,
-  placeholderModules,
+  role, run, events, placeholderTitle, placeholderModules, view,
 }: {
   role: "baseline" | "challenger";
   run: LiveRunDoc | null;
   events: LiveEventDoc[];
   placeholderTitle: string;
   placeholderModules: string[];
+  view?: "stream" | "eval" | "diff";
 }) {
-  const [tab, setTab] = useState<"stream" | "eval" | "diff">("stream");
-  const [nowTs, setNowTs] = useState<number>(() => Date.now());
-  const isChallenger = role === "challenger";
+  const [manualTab, setTab] = useState<"stream" | "eval" | "diff">("stream");
+  const tab = view ?? manualTab;
+  const scrollRef = useRef<HTMLDivElement>(null);
   const evalData = run?.evaluation;
-
-  const isActive =
-    run?.status === "provisioning" ||
-    run?.status === "running" ||
-    run?.status === "grading";
-
+  const isActive = run && ["provisioning","running","grading"].includes(run.status);
+  const latest = events.at(-1);
+  // Follow live output only when the user was already at the bottom.
+  const followRef = useRef(true);
   useEffect(() => {
-    if (!isActive || !run?.startedAt) return;
-    const id = setInterval(() => setNowTs(Date.now()), 250);
-    return () => clearInterval(id);
-  }, [isActive, run?.startedAt]);
-
-  const liveElapsedMs =
-    isActive && run?.startedAt
-      ? Math.max(run.metrics.elapsedMs, nowTs - run.startedAt)
-      : run?.metrics.elapsedMs ?? 0;
-
-  return (
-    <section className={`lane-card ${isChallenger ? "challenger" : ""}`}>
-      <header className="lane-header">
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span className={isChallenger ? "badge badge-cyan" : "badge"}>
-              {isChallenger ? "CHALLENGER" : "BASELINE"}
-            </span>
-            <strong style={{ fontSize: 14 }}>
-              {run ? `${run.harnessName} v${run.harnessVersion}` : placeholderTitle}
-            </strong>
-          </div>
-          <div
-            className="mono"
-            style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}
-          >
-            {run
-              ? `${run.modelLabel} · ${run.sandboxBackend}${run.sandboxId ? ` (${run.sandboxId.slice(0, 14)})` : ""}`
-              : `Modules: ${placeholderModules.join(", ") || "4 core tools (sequential)"}`}
-          </div>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {run?.previewUrl && /^(https?:\/\/|\/api\/preview\/)/i.test(run.previewUrl) && (
-            <a
-              href={run.previewUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="badge badge-cyan"
-              style={{ textDecoration: "none" }}
-            >
-              Preview <ExternalLink size={11} />
-            </a>
-          )}
-          <span className={statusBadgeClass(run?.status ?? "idle")}>
-            {run?.status ?? "ready"}
-          </span>
-        </div>
-      </header>
-
-      <div className="metrics-grid">
-        <div className="metric-cell">
-          <div className="metric-label">Verified</div>
-          <div
-            className="metric-value mono"
-            style={{
-              color: evalData
-                ? evalData.passed
-                  ? "var(--accent-emerald)"
-                  : "var(--accent-rose)"
-                : "var(--text-secondary)",
-            }}
-          >
-            {evalData ? `${evalData.passedChecks}/${evalData.totalChecks}` : "—"}
-          </div>
-        </div>
-        <div className="metric-cell">
-          <div className="metric-label">Elapsed</div>
-          <div className="metric-value mono">
-            {run ? formatDuration(liveElapsedMs) : "—"}
-          </div>
-        </div>
-        <div className="metric-cell">
-          <div className="metric-label">Model / Tools</div>
-          <div className="metric-value mono">
-            {run ? `${run.metrics.modelCalls} / ${run.metrics.toolCalls}` : "—"}
-          </div>
-        </div>
-        <div className="metric-cell">
-          <div className="metric-label">Tokens (in/out)</div>
-          <div className="metric-value mono" style={{ fontSize: 11.5 }}>
-            {run
-              ? formatTokens(
-                  run.metrics.inputTokens,
-                  run.metrics.outputTokens,
-                  run.metrics.cachedTokens,
-                )
-              : "—"}
-          </div>
-        </div>
-        <div className="metric-cell">
-          <div className="metric-label">Est. Cost</div>
-          <div className="metric-value mono" style={{ fontSize: 12.5 }}>
-            {run ? formatCost(run.metrics.estimatedCostUsd) : "—"}
-          </div>
-        </div>
-      </div>
-
-      <div className="lane-tabs">
-        <button
-          type="button"
-          className={`tab-btn ${tab === "stream" ? "active" : ""}`}
-          onClick={() => setTab("stream")}
-        >
-          Live Stream ({events.length})
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${tab === "eval" ? "active" : ""}`}
-          onClick={() => setTab("eval")}
-        >
-          Verification {evalData ? `(${Math.round(evalData.score * 100)}%)` : ""}
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${tab === "diff" ? "active" : ""}`}
-          onClick={() => setTab("diff")}
-        >
-          Files ({run?.changedFiles.length ?? 0})
-        </button>
-      </div>
-
-      <div className="event-stream">
-        {run?.errorMessage && (
-          <div
-            className="event-row"
-            style={{ borderColor: "rgba(244,63,94,0.45)", background: "rgba(244,63,94,0.08)" }}
-          >
-            <div className="event-row-head" style={{ color: "#fda4af" }}>
-              <span>Execution Error</span>
-            </div>
-            <div className="event-detail mono">{run.errorMessage}</div>
-          </div>
-        )}
-
-        {tab === "stream" && (
-          <>
-            {events.length === 0 ? (
-              <div style={{ padding: 24, textAlign: "center", color: "var(--text-muted)", fontSize: 13 }}>
-                Launch a live race or run the recorded replay to stream real-time Convex events here.
-              </div>
-            ) : (
-              events.map((ev) => (
-                <div key={ev._id} className="event-row">
-                  <div className="event-row-head">
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                      <EventIcon kind={ev.kind} />
-                      <span>{ev.title}</span>
-                    </span>
-                    <span className="mono" style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
-                      #{ev.seq}
-                    </span>
-                  </div>
-                  <div className="event-detail mono">{ev.detail}</div>
-                </div>
-              ))
-            )}
-          </>
-        )}
-
-        {tab === "eval" && (
-          <>
-            {!evalData ? (
-              <div style={{ padding: 24, textAlign: "center", color: "var(--text-muted)", fontSize: 13 }}>
-                Independent hidden grader results will appear here once the run completes.
-              </div>
-            ) : (
-              <>
-                <div className="event-row">
-                  <div className="event-row-head">
-                    <span>{evalData.summary}</span>
-                    <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                      {evalData.evaluatorVersion}
-                    </span>
-                  </div>
-                </div>
-                {evalData.checks.map((chk) => (
-                  <div key={chk.id} className="event-row">
-                    <div className="event-row-head">
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                        {chk.passed ? (
-                          <CheckCircle2 size={14} color="#10b981" />
-                        ) : (
-                          <XCircle size={14} color="#f43f5e" />
-                        )}
-                        <span>{chk.name}</span>
-                      </span>
-                      <span className="badge">{chk.category}</span>
-                    </div>
-                    <div className="event-detail mono">{chk.detail}</div>
-                  </div>
-                ))}
-              </>
-            )}
-          </>
-        )}
-
-        {tab === "diff" && (
-          <>
-            {!run || run.changedFiles.length === 0 ? (
-              <div style={{ padding: 24, textAlign: "center", color: "var(--text-muted)", fontSize: 13 }}>
-                No modified files recorded yet.
-              </div>
-            ) : (
-              <>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {run.changedFiles.map((file) => (
-                    <span key={file} className="badge badge-emerald mono">
-                      {file}
-                    </span>
-                  ))}
-                </div>
-                {run.diffPreview && (
-                  <pre className="code-block mono" style={{ marginTop: 8 }}>
-                    {run.diffPreview}
-                  </pre>
-                )}
-              </>
-            )}
-          </>
-        )}
-      </div>
-    </section>
-  );
+    if (tab === "stream" && isActive && followRef.current && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [latest?._id, tab, isActive]);
+  return <section className="cmp-activity-lane">
+    <header className="cmp-activity-header">
+      <strong>Harness {role === "baseline" ? "1" : "2"}</strong>
+      {run?.previewUrl && /^(https?:\/\/|\/api\/preview\/)/i.test(run.previewUrl) && <a href={run.previewUrl} target="_blank" rel="noreferrer">Preview <ExternalLink size={12}/></a>}
+      <span>{run ? run.modelLabel : placeholderTitle}</span>
+    </header>
+    <div className="cmp-activity-meta">
+      <span>{run ? `${run.metrics.modelCalls} model calls · ${run.metrics.toolCalls} tools` : placeholderModules.join(", ") || "Core tools"}</span>
+      {run && <span title="Input / output tokens">{formatTokens(run.metrics.inputTokens,run.metrics.outputTokens,run.metrics.cachedTokens)} tokens</span>}
+    </div>
+    {!view && <div className="lane-tabs">{(["stream","eval","diff"] as const).map(v=><button type="button" className={`tab-btn ${tab===v?"active":""}`} key={v} onClick={()=>setTab(v)}>{v==="stream"?"Activity":v==="eval"?"Verification":"Files"}</button>)}</div>}
+    <div className="cmp-event-stream" ref={scrollRef} onScroll={e=>{const n=e.currentTarget;followRef.current=n.scrollHeight-n.scrollTop-n.clientHeight<50}}>
+      {run?.errorMessage && <div className="cmp-event-row cmp-event-error"><strong>Execution error</strong><pre>{run.errorMessage}</pre></div>}
+      {tab === "stream" && (events.length === 0 ? <p className="cmp-empty">Waiting for the first event.</p> : events.map(ev=><div className="cmp-event-row" key={ev._id}>
+        <div className="cmp-event-head"><EventIcon kind={ev.kind}/><strong>{ev.title}</strong><small>#{ev.seq}</small></div>
+        {ev.detail && <details><summary>Details</summary><pre>{ev.detail}</pre></details>}
+      </div>))}
+      {tab === "eval" && (!evalData ? <p className="cmp-empty">Independent checks appear after verification.</p> : <>
+        <p className="cmp-eval-summary">{evalData.summary} <small>{evalData.evaluatorVersion}</small></p>
+        {evalData.checks.map(chk=><div className="cmp-event-row" key={chk.id}>
+          <div className="cmp-event-head">{chk.passed?<CheckCircle2 size={14} color="#168150"/>:<XCircle size={14} color="#c53a3a"/>}<strong>{chk.name}</strong><small>{chk.category}</small></div>
+          {chk.detail && <details><summary>Details</summary><pre>{chk.detail}</pre></details>}
+        </div>)}</>)}
+      {tab === "diff" && (!run || !run.changedFiles.length ? <p className="cmp-empty">No modified files recorded yet.</p> : <>
+        <ul className="cmp-file-list">{run.changedFiles.map(file=><li key={file}>{file}</li>)}</ul>
+        {run.diffPreview && <pre className="code-block mono">{run.diffPreview}</pre>}
+      </>)}
+    </div>
+  </section>;
 }

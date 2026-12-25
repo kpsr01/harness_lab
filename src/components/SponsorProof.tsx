@@ -104,13 +104,13 @@ export function SponsorReceipts({baseline,challenger,baselineEvents,challengerEv
   const changes=hasCompleteGrade(a)&&hasCompleteGrade(b)&&a.evaluatorVersion===b.evaluatorVersion
     ? b.checks.filter(c=>c.passed&&!a.checks.find(x=>x.id===c.id)?.passed).map(c=>c.name):[];
   return <section className="sponsor-receipts" aria-label="Partner execution receipts">
-    <header><div><span className="research-label">PARTNER RECEIPTS</span><h3>See what actually ran.</h3></div><span className="sponsor-count">{passed}/{rows.length} observed{running?" · streaming":""}</span></header>
     <CheckoutReleaseEvidence baseline={baseline} challenger={challenger} challengerEvents={challengerEvents}/>
+    {browserModePair&&browserSizes.every(s=>s!==null)&&<div className="receipt-checks"><b>Successful browser output returned to model</b><span>Snapshot: {browserSizes[0]?.toLocaleString()} chars</span><span>Code: {browserSizes[1]?.toLocaleString()} chars</span></div>}
+    {changes.length>0&&<div className="receipt-checks"><b>Challenger recovered {changes.length} check{changes.length===1?"":"s"}</b>{changes.slice(0,4).map(n=><span key={n}><CheckCircle2 size={12}/>{n}</span>)}</div>}
+    <details className="cmp-partner-details"><summary>Partner receipts · {passed}/{rows.length} observed{running?" · live":""}</summary>
     <div className="receipt-grid">{rows.map(s=>{const Icon=s.icon;const ok=s.counts.some(c=>c.ok>0),failed=s.counts.some(c=>c.failed>0);return <button key={s.id} type="button" aria-expanded={open===s.id} className={open===s.id?"receipt selected":"receipt"} onClick={()=>setOpen(open===s.id?null:s.id)}><div><Icon size={15}/><strong>{s.name}</strong>{failed?<XCircle size={14} className="receipt-failed"/>:ok?<CheckCircle2 size={14} className="receipt-ok"/>:<CircleDashed size={14}/>}</div><small>{s.verb}</small><span className="receipt-ab">{s.id==="mastra"?<b>{ok?"Pair complete":"Pair pending"}</b>:<><b>A {s.counts[0].ok}</b><b>B {s.counts[1].ok}</b></>}{failed&&<em>{s.counts[0].failed+s.counts[1].failed} failed</em>}</span></button>})}</div>
     {selected&&<div className="receipt-expanded"><div><b>{selected.name}</b> · {selected.desc}</div>{selected.id==="convex"?<p>These counts are the actual loaded trace events from each persisted Convex lane.</p>:<div className="receipt-evidence-lanes">{selected.counts.map((c,i)=><div key={i}><strong>{i===0?"Baseline":"Challenger"} · {c.ok} successful, {c.failed} failed</strong>{c.events.slice(-3).map(e=><p key={e._id}>{e.title.slice(0,140)}<small>{e.detail.slice(0,150)}</small></p>)}{c.events.length===0&&<p>No observed operation in loaded events.</p>}</div>)}</div>}
     </div>}
-    {browserModePair&&browserSizes.every(s=>s!==null)&&<div className="receipt-checks"><b>Successful browser output returned to model</b><span>Snapshot: {browserSizes[0]?.toLocaleString()} chars</span><span>Code: {browserSizes[1]?.toLocaleString()} chars</span></div>}
-    {changes.length>0&&<div className="receipt-checks"><b>Challenger recovered {changes.length} check{changes.length===1?"":"s"}</b>{changes.slice(0,4).map(n=><span key={n}><CheckCircle2 size={12}/>{n}</span>)}</div>}
-    <p className="receipt-note">Worker-recorded operations, not just enabled modules. A = baseline, B = challenger. Click a receipt to inspect evidence.</p>
+    <p className="receipt-note">Worker-recorded operations. A = Harness 1, B = Harness 2.</p></details>
   </section>
 }
