@@ -182,6 +182,7 @@ tbody th, tbody td { padding: 10px 12px 10px 0; border-top: 1px solid var(--pain
 .run-head h1 { font-size: clamp(1.6rem, 2.9vw, 2.35rem); line-height: 1.12; }
 .run-head h1 span { color: var(--ink-soft); }
 .run-head p { margin-top: 8px; color: var(--ink-soft); }
+.run-head .run-note { max-width: 68ch; color: var(--ink); }
 .run-actions { display: flex; gap: 10px; flex: none; }
 .tabs { display: flex; gap: 28px; margin: 28px 0 20px; border-bottom: 1px solid var(--paint-line); }
 .tabs button { padding: 10px 0 11px; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; background: none; font-weight: 500; white-space: nowrap; }
@@ -271,8 +272,8 @@ summary { cursor: pointer; }
   .top nav button:first-child { display: none; }
   .page { padding: 16px 18px 48px; }
   .hero p { font-size: 0.9375rem; margin-top: 6px; }
-  .tool-tabs { margin: 14px -18px 0; padding: 0 18px; overflow-x: auto; scrollbar-width: none; }
-  .tool-tabs button { flex: 1 0 auto; padding: 9px 14px 10px; flex-direction: column; gap: 0; }
+  .tool-tabs { margin: 14px 0 0; display: grid; grid-template-columns: 6fr 5fr 6fr; }
+  .tool-tabs button { min-width: 0; padding: 9px 8px 10px; flex-direction: column; align-items: flex-start; gap: 0; font-size: 0.875rem; }
   .tool-tabs span { font-size: 0.8125rem; }
   .tunnel { margin: 0 -18px; padding: 12px 18px; border-radius: 0; }
   .tunnel-head { flex-direction: column; gap: 2px; font-size: 0.875rem; }

@@ -32,7 +32,7 @@ export function Showcase({ recordings, ready, busy, onRun, onOpen, onBuild }: {
   onOpen: (experimentId: string) => void;
   onBuild: () => void;
 }) {
-  const [selected, setSelected] = useState<ExampleId>("docs");
+  const [selected, setSelected] = useState<ExampleId>(EXAMPLES[0].id);
   const [seen, setSeen] = useState<Seen>({});
   const cast = useMutation(api.guesses.cast);
   const example = EXAMPLES.find(item => item.id === selected)!;

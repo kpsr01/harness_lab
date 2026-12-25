@@ -2,7 +2,7 @@
 
 **Guess what one extra tool does to a coding agent.**
 
-Two copies of the same agent get the same job. One of them also gets a tool: live docs, a web browser, or a memory of past decisions. Watch both work, guess which one passes more checks, then see the grades.
+Two copies of the same agent get the same job. One of them also gets a tool: a web browser, live docs, or a memory of past decisions. Watch both work, guess which one passes more checks, then see the grades.
 
 [Open the app](https://harness-lab-plum.vercel.app/) (no sign-in) · [Watch the 57-second video](https://harness-lab-plum.vercel.app/demo/harness-lab.mp4) · [Results and how we test](docs/JUDGE_EVIDENCE.md) · [Build log](hackathon.md)
 
@@ -16,11 +16,11 @@ People add tools to coding agents and hope. Harness Lab changes one thing at a t
 
 | One extra tool | Checks passed | Time | Model cost |
 | --- | --- | --- | --- |
-| [Live docs, Firecrawl](https://harness-lab-plum.vercel.app/?experiment=j572m50jf4c7hh4x5b577h7rfs8mqnk5) | 2 of 6 → 6 of 6 | 16.0s → 47.3s | $0.0027 → $0.0102 |
 | [A web browser, Anchor Browser](https://harness-lab-plum.vercel.app/?experiment=j576q1v0k84ycmf0c2y7g6309d8mqqgx) | 9 of 9 → 9 of 9 | 38.3s → 15.0s | $0.0030 → $0.0020 |
+| [Live docs, Firecrawl](https://harness-lab-plum.vercel.app/?experiment=j572m50jf4c7hh4x5b577h7rfs8mqnk5) | 2 of 6 → 6 of 6 | 16.0s → 47.3s | $0.0027 → $0.0102 |
 | [Project memory, Supermemory](https://harness-lab-plum.vercel.app/?experiment=j57dwrwbsy7vaw17p4sct0hbn18mpxnk) | 3 of 6 → 6 of 6 | 17.3s → 15.3s | $0.0026 → $0.0028 |
 
-Each row is one recorded pair with the same model on both sides (Claude Haiku 5.5). The docs pair was repeated twice more with the same scores. The memory test uses made-up notes that we wrote, not a real earlier session, and the checkout in the browser test is a simulation. These are single observations, not statistics. Runs where the tool failed or did not help stay published.
+Each row is one recorded pair with the same model on both sides (Claude Haiku 5.5). The docs pair was repeated twice more with the same scores. In all three, the agents' machines could not open the Build Break site, so only the agent with the docs tool could look up the rules: read it as access against no access. The memory test uses made-up notes that we wrote, not a real earlier session, and the checkout in the browser test is a simulation. These are single observations, not statistics. Runs where the tool failed or did not help stay published.
 
 ## What you can do
 

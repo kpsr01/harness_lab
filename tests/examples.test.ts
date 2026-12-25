@@ -1,5 +1,5 @@
 import { describe,expect,it } from "vitest";
-import { EXAMPLES, createExample } from "@/lib/modules/examples";
+import { EXAMPLES, createExample, recordNote } from "@/lib/modules/examples";
 import { computeHarnessDiff,validateModuleOptions } from "@/lib/modules/registry";
 
 describe("home page examples",()=>{
@@ -18,5 +18,9 @@ describe("home page examples",()=>{
     expect(challenger.enabledModules).toEqual(["anchor_browser"]);
     expect(challenger.moduleOptions.anchor_browser.viewportWidth).toBe(360);
     expect(challenger.moduleOptions.anchor_browser.inspectionMode).toBe(1);
+  });
+  it("shows the limits of an example on each of its recorded runs",()=>{
+    for(const {record,repeats,note} of EXAMPLES) for(const id of [record,...repeats]) expect(recordNote(id)).toBe(note);
+    expect(recordNote("someone-elses-run")).toBeUndefined();
   });
 });

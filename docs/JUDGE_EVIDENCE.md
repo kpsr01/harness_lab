@@ -27,6 +27,8 @@ Firecrawl is the sole module change. Each independent cold pair starts from the 
 | [2](https://harness-lab-plum.vercel.app/?experiment=j574n0bwrq39w5a7y00g7zm4nx8mpv2m) | 2/6 → 6/6 | 19.757s → 42.537s | $0.002659 → $0.013364 | 13 |
 | [3](https://harness-lab-plum.vercel.app/?experiment=j575af8rb9cd6ks044vjp6w7058mpfxa) | 2/6 → 6/6 | 17.117s → 42.979s | $0.002730 → $0.012896 | 14 |
 
+**What this does not show:** in all three pairs the control's sandbox could not open buildbreak.sh or example.com, as its trace records, and it chose not to guess. The gain is access to the documentation against no access. It is not a comparison with an agent that can fetch pages by itself.
+
 **Aggregate:** vanilla 6/18 individual checks, 0/3 all-pass; Firecrawl 18/18, 3/3 all-pass. Median elapsed 17.117s → 42.979s (ranges 15.988–19.757s vs 42.537–47.306s); median estimated model cost $0.002725 → $0.012896. 38 successful real retrieval operations; no adapter error events. The added capability consistently improved correctness in these three comparable pairs at the cost of more time and model spend. No universal speed or cost improvement is claimed.
 
 ## 3. Evolution: a training win that did not transfer
