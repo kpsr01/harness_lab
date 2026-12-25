@@ -22,6 +22,8 @@ const TASK_NAMES: Record<string, string> = {
   "react-kanban-bugfix": "Fix a broken Kanban board",
   "firecrawl-buildbreak-spec": "Implement an external specification",
   "react-kanban-memory-followup": "Remember the architecture",
+  "frontend-forge-build": "Build a launch event page",
+  "clinic-accessibility-repair": "Repair an accessible booking flow",
 };
 const TASK_SUMMARIES: Record<string,string> = {
   "checkout-release-audit":"Verify checkout across phone, tablet and desktop.",
@@ -29,6 +31,8 @@ const TASK_SUMMARIES: Record<string,string> = {
   "react-kanban-bugfix":"Repair filtering, card layout and board transitions.",
   "firecrawl-buildbreak-spec":"Turn live documentation into a working validator.",
   "react-kanban-memory-followup":"Implement undo/redo using prior architecture decisions.",
+  "frontend-forge-build":"Build a responsive, interactive event landing page.",
+  "clinic-accessibility-repair":"Repair keyboard, form and mobile booking behavior.",
 };
 const SPONSOR_ORDER: ModuleId[] = ["anchor_browser", "firecrawl_docs", "supermemory"];
 const FEATURE_ORDER: ModuleId[] = [...SPONSOR_ORDER, "verification_loop", "code_search"];

@@ -7,3 +7,5 @@ The comparison opens on Activity during execution and Verification for completed
 Visual system: near-white background, restrained cobalt, tabular numeric values, one-pixel separators, no decorative tiles, responsive matrix and stacked comparison lanes. Semantic controls and focus states remain available on narrow screens and with reduced motion.
 
 The three direct sponsor modules are prioritized in the matrix and preserve that order in the expanded list. Subtle brand-derived accents tie each tool to its observed example: Anchor's public site blue/pink palette, Firecrawl's Heat orange, and Supermemory's site blue. The compact workspace adapts to viewport height; expansions and small screens grow the document instead of clipping controls.
+
+Visual coding tasks open the side-by-side rendered canvas by default, inspired by AI Colosseum's Frontend Forge workflow. Both frames share a single Fit / Phone / Desktop viewport selector, with independent sandbox snapshots and existing isolated iframe protection. Verification and activity remain one click away.

@@ -25,6 +25,33 @@ interface UiSnapshotPayload {
 }
 
 type ViewMode = "ui" | "diff" | "files" | "sandbox";
+type PreviewViewport = "fit" | "phone" | "desktop";
+const VISUAL_TASKS = new Set(["react-kanban-bugfix","responsive-incident-dashboard","frontend-forge-build","clinic-accessibility-repair"]);
+export function isVisualTask(slug:string){return VISUAL_TASKS.has(slug);}
+
+function RenderedViewport({srcDoc,role,viewport}:{srcDoc:string;role:string;viewport:PreviewViewport}){
+  const container=useRef<HTMLDivElement>(null);
+  const [availableWidth,setAvailableWidth]=useState(0);
+  useEffect(()=>{
+    const el=container.current;
+    if(!el)return;
+    const update=()=>setAvailableWidth(el.clientWidth);
+    update();
+    const observer=new ResizeObserver(update);
+    observer.observe(el);
+    return ()=>observer.disconnect();
+  },[]);
+  const width=viewport==="phone"?390:viewport==="desktop"?1280:0;
+  const height=viewport==="phone"?844:800;
+  const scale=width>0&&availableWidth?Math.min(1,availableWidth/width):1;
+  return <div className="cmp-rendered-viewport" ref={container}>
+    {viewport==="fit"?<iframe title={`${role}-ui-preview`} sandbox="allow-scripts" srcDoc={applyPreviewCsp(srcDoc)} referrerPolicy="no-referrer" style={{width:"100%",height:410,border:"none",background:"white",display:"block"}}/>:
+      <div className="cmp-viewport-size" style={{width:width*scale,height:height*scale,maxWidth:"100%"}}>
+        <iframe title={`${role}-ui-preview`} sandbox="allow-scripts" srcDoc={applyPreviewCsp(srcDoc)} referrerPolicy="no-referrer" style={{width,height,border:"none",background:"white",display:"block",transform:`scale(${scale})`,transformOrigin:"top left"}}/>
+      </div>}
+  </div>;
+}
+
 
 function parseSnapshot(json?: string): UiSnapshotPayload | null {
   if (!json) return null;
@@ -270,7 +297,7 @@ function WorkspacePane({
   otherRun,
   events,
   taskSlug,
-  viewMode,
+  viewMode, viewport,
 }: {
   role: "baseline" | "challenger";
   run: LiveRunDoc | null;
@@ -278,6 +305,7 @@ function WorkspacePane({
   events: LiveEventDoc[];
   taskSlug: string;
   viewMode: ViewMode;
+  viewport: PreviewViewport;
 }) {
   const isChallenger = role === "challenger";
   const snap = useMemo(() => parseSnapshot(run?.uiSnapshotJson), [run?.uiSnapshotJson]);
@@ -362,16 +390,6 @@ function WorkspacePane({
           <span className={isChallenger ? "badge badge-cyan" : "badge"}>
             {isChallenger ? "HARNESS 2" : "HARNESS 1"}
           </span>
-          <strong
-            style={{
-              fontSize: 13,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {isChallenger ? "Harness 2" : "Harness 1"}
-          </strong>
           {justUpdated && (
             <span className="badge badge-emerald mono" style={{ fontSize: 10 }}>
               LIVE UPDATE
@@ -437,19 +455,7 @@ function WorkspacePane({
       {viewMode === "ui" ? (
         srcDoc ? (
           <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-            <iframe
-              title={`${role}-ui-preview`}
-              sandbox="allow-scripts"
-              srcDoc={applyPreviewCsp(srcDoc)}
-              referrerPolicy="no-referrer"
-              style={{
-                width: "100%",
-                height: 410,
-                border: "none",
-                background: "#070b12",
-                flex: 1,
-              }}
-            />
+            <RenderedViewport srcDoc={srcDoc} role={role} viewport={viewport}/>
             <div className="sandbox-footer-bar">
               <span>
                 {changedFiles.length > 0
@@ -527,16 +533,12 @@ export function SideBySideUiPreview({
   );
 
   const hasRenderableUi = useMemo(() => {
-    if (taskSlug === "react-kanban-bugfix") return Boolean(baseSnap?.files || chalSnap?.files);
-    if (taskSlug !== "custom") return false;
-    const hasHtml = (files?: Record<string, string>) =>
-      Boolean(
-        files &&
-          Object.entries(files).some(
-            ([name, body]) => /\.html?$/i.test(name) && body.trim().length > 0,
-          ),
-      );
-    return hasHtml(baseSnap?.files) || hasHtml(chalSnap?.files);
+    // Seeded HTML tasks use the same renderer as custom tasks. A known visual
+    // task should show the waiting pane even before its first snapshot arrives.
+    if (isVisualTask(taskSlug)) return true;
+    const hasHtml = (files?: Record<string, string>) => Boolean(files &&
+      Object.entries(files).some(([name,body])=>/\.html?$/i.test(name)&&body.trim().length>0));
+    return hasHtml(baseSnap?.files)||hasHtml(chalSnap?.files);
   }, [taskSlug, baseSnap, chalSnap]);
 
   const hasSubstantiveDiff = useMemo(() => {
@@ -555,6 +557,7 @@ export function SideBySideUiPreview({
   );
 
   const [manualView, setManualView] = useState<ViewMode | null>(null);
+  const [viewport,setViewport]=useState<PreviewViewport>("fit");
 
   const defaultNonUiView: ViewMode = hasSubstantiveDiff
     ? "diff"
@@ -713,6 +716,9 @@ export function SideBySideUiPreview({
         </div></details>
       )}
 
+      {effectiveView==="ui"&&<div className="cmp-viewport-controls" role="group" aria-label="Both preview viewport sizes">
+        <span>Viewport</span>{(["fit","phone","desktop"] as const).map(size=><button key={size} type="button" aria-pressed={viewport===size} onClick={()=>setViewport(size)}>{size==="fit"?"Fit":size==="phone"?"Phone · 390":"Desktop · 1280"}</button>)}
+      </div>}
       <div className="arena-grid">
         <WorkspacePane
           role="baseline"
@@ -720,7 +726,7 @@ export function SideBySideUiPreview({
           otherRun={challengerRun}
           events={baselineEvents}
           taskSlug={taskSlug}
-          viewMode={effectiveView}
+          viewMode={effectiveView} viewport={viewport}
         />
         <WorkspacePane
           role="challenger"
@@ -728,7 +734,7 @@ export function SideBySideUiPreview({
           otherRun={baselineRun}
           events={challengerEvents}
           taskSlug={taskSlug}
-          viewMode={effectiveView}
+          viewMode={effectiveView} viewport={viewport}
         />
       </div>
     </section>

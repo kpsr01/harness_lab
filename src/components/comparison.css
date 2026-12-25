@@ -142,3 +142,10 @@
 .cmp-grade-warning{padding:0 16px;color:#956312;font-size:11px}
 .cmp-show-checks{display:flex;align-items:center;gap:4px;border:0;background:none;font:inherit;font-size:11px;color:var(--cmp-accent);font-weight:650;padding:12px 16px;cursor:pointer;width:100%;border-top:1px solid var(--cmp-line)}
 @media(max-width:550px){.cmp-verify-head,.cmp-check-row summary{grid-template-columns:minmax(0,1fr) 70px 70px;gap:5px;padding:9px 10px}.cmp-check-row summary{font-size:10.5px}.cmp-check-status{font-size:10px}.cmp-verification-intro{padding:10px}.cmp-verification-intro span{font-size:9px;max-width:60%;overflow-wrap:anywhere}.cmp-check-details{padding-left:12px;gap:10px}}
+/* A shared viewport setting changes both isolated frames to identical CSS dimensions. */
+.cmp-viewport-controls{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:0 16px 11px;flex-wrap:wrap;font-size:11px;color:var(--cmp-muted)}
+.cmp-viewport-controls>span{margin-right:4px}
+.cmp-viewport-controls button{font:inherit;padding:5px 8px;border:1px solid var(--cmp-line);border-radius:4px;background:#fff;color:var(--cmp-muted);cursor:pointer}
+.cmp-viewport-controls button[aria-pressed=true]{border-color:var(--cmp-accent);color:var(--cmp-accent);background:#eef1ff;font-weight:650}
+.cmp-rendered-viewport{width:100%;min-width:0;background:#f2f3f5;overflow:hidden;display:flex;justify-content:center;align-items:flex-start}
+.cmp-viewport-size{position:relative;overflow:hidden;background:white;flex:none}
