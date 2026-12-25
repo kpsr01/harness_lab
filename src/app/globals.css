@@ -272,7 +272,7 @@ summary { cursor: pointer; }
   .top nav button:first-child { display: none; }
   .page { padding: 16px 18px 48px; }
   .hero p { font-size: 0.9375rem; margin-top: 6px; }
-  .tool-tabs { margin: 14px 0 0; display: grid; grid-template-columns: 5fr 6fr 6fr; }
+  .tool-tabs { margin: 14px 0 0; display: grid; grid-template-columns: 6fr 5fr 6fr; }
   .tool-tabs button { min-width: 0; padding: 9px 8px 10px; flex-direction: column; align-items: flex-start; gap: 0; font-size: 0.875rem; }
   .tool-tabs span { font-size: 0.8125rem; }
   .tunnel { margin: 0 -18px; padding: 12px 18px; border-radius: 0; }
