@@ -102,9 +102,10 @@ export function Tunnel({ a, b, checks, autoPlay = false, sealed = false, job, re
 
   useEffect(() => {
     if (!playing) return;
-    let frame = 0, last = performance.now();
+    // The first frame sets the clock. Its time can be earlier than performance.now().
+    let frame = 0, last = 0;
     const tick = (time: number) => {
-      const passed = Math.min(80, time - last);
+      const passed = last ? Math.min(80, time - last) : 0;
       last = time;
       setAt(previous => Math.min(longest, previous + passed * speed));
       frame = requestAnimationFrame(tick);
@@ -122,8 +123,9 @@ export function Tunnel({ a, b, checks, autoPlay = false, sealed = false, job, re
     if (!raced) return;
     if (reducedMotion()) { setReveal(1); return; }
     let frame = 0;
-    const began = performance.now();
+    let began = 0;
     const open = (time: number) => {
+      began ||= time;
       setReveal(previous => Math.max(previous, Math.min(1, (time - began) / REVEAL_MS)));
       if (time - began < REVEAL_MS) frame = requestAnimationFrame(open);
     };
