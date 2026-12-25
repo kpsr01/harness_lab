@@ -7,8 +7,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { laneTitle, Tunnel } from "./Tunnel";
 import { Output } from "./Output";
 import { useEventArchive } from "./useEventArchive";
-import { GuessBar, GuessResult, type Pick } from "./Guess";
-import { eventOutcome } from "@/lib/partners/public-evidence";
+import { GuessBar, GuessResult, Quiet, type Pick } from "./Guess";
 import { PROVIDER_MODELS } from "@/lib/modules/registry";
 import { answerOf, dollars, isActive, seconds, toLane, verdict, type EventLike, type Lane, type RunLike } from "@/lib/trace/lane";
 import { TASKS, taskName } from "@/lib/copy";
@@ -49,21 +48,32 @@ function Steps({ a, b, titles }: { a: Lane | null; b: Lane | null; titles: [stri
   </div>)}</div>;
 }
 
-const PARTNERS = { firecrawl: "Firecrawl", anchorbrowser: "Anchor Browser", supermemory: "Supermemory" } as const;
-function Receipts({ events, runs }: { events: EventLike[]; runs: Array<RunDoc | null> }) {
-  const outcomes = events.map(eventOutcome).filter(outcome => !!outcome);
-  const parts = (Object.keys(PARTNERS) as Array<keyof typeof PARTNERS>).flatMap(id => {
-    const mine = outcomes.filter(outcome => outcome.partner === id);
-    if (!mine.length) return [];
-    const failed = mine.filter(outcome => !outcome.ok).length;
-    return [`${PARTNERS[id]} answered ${mine.length - failed} call${mine.length - failed === 1 ? "" : "s"}${failed ? ` and failed ${failed}` : ""}.`];
-  });
-  const machines = runs.filter(run => run?.sandboxBackend === "daytona").length;
-  return <p className="receipts">
-    {machines > 0 && `Each agent had its own Daytona machine. `}
-    {outcomes.some(outcome => outcome.partner === "mastra" && outcome.ok) && "Mastra ran them as a pair. "}
-    {parts.join(" ")} Convex recorded all {events.length} events.
-  </p>;
+const REPO = "https://github.com/kpsr01/harness_lab";
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+const SERVICE: Record<string, { name: string; did: (count: number) => string }> = {
+  daytona: { name: "Daytona", did: count => count > 1 ? "Gave each agent its own machine" : "Gave the agent a machine" },
+  instabox: { name: "Instabox", did: count => count > 1 ? "Gave each agent its own machine" : "Gave the agent a machine" },
+  mastra: { name: "Mastra", did: () => "Ran the two agents as a pair" },
+  firecrawl: { name: "Firecrawl", did: count => `Answered ${plural(count, "docs request", "docs requests")}` },
+  anchorbrowser: { name: "Anchor Browser", did: count => `Ran ${plural(count, "browser check", "browser checks")}` },
+  supermemory: { name: "Supermemory", did: count => `Answered ${plural(count, "memory request", "memory requests")}` },
+};
+
+/** Counted by Convex from the stored events, so it covers the whole run. */
+function Receipts({ experimentId, readToken }: { experimentId: Id<"experiments">; readToken?: string }) {
+  const receipt = useQuery(api.evidence.forExperiment, { experimentId, ...(readToken ? { readToken } : {}) });
+  if (!receipt) return null;
+  return <section className="receipts">
+    <h2>What ran behind this test</h2>
+    <table><thead><tr><th scope="col">Service</th><th scope="col">What it did</th><th scope="col">Called through</th></tr></thead><tbody>
+      {receipt.services.map(({ id, via, source, answered, failed }) => <tr key={id}>
+        <th scope="row">{SERVICE[id]?.name ?? id}</th>
+        <td>{answered > 0 && SERVICE[id]?.did(answered)}{failed > 0 && <span className="fail">{answered > 0 ? ", " : ""}{plural(failed, "failure", "failures")}</span>}</td>
+        <td><a href={`${REPO}/blob/main/${source}`}><code>{via}</code></a></td>
+      </tr>)}
+      <tr><th scope="row">Convex</th><td>Recorded {receipt.complete ? "" : "more than "}{plural(receipt.events, "event", "events")} and streamed them here</td><td><a href={`${REPO}/tree/main/convex`}><code>convex</code></a></td></tr>
+    </tbody></table>
+  </section>;
 }
 
 export function RunView({ id, readToken, manageToken, series, onHome, onAgain, onSettled }: {
@@ -164,6 +174,6 @@ export function RunView({ id, readToken, manageToken, series, onHome, onAgain, o
     </nav>
     {shown === "output" ? <Output taskSlug={experiment.taskSlug} baseline={state.baselineRun as RunDoc | null} challenger={state.challengerRun as RunDoc | null} titles={titles} />
       : shown === "checks" ? <Checks a={a} b={b} titles={titles} /> : <Steps a={a} b={b} titles={titles} />}
-    {!live && <Receipts events={[...archive.baselineEvents, ...archive.challengerEvents]} runs={[state.baselineRun as RunDoc | null, state.challengerRun as RunDoc | null]} />}
+    {!live && <Quiet><Receipts experimentId={experimentId} readToken={readToken} /></Quiet>}
   </main>;
 }

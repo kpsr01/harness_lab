@@ -24,7 +24,7 @@ function isPublicDemo(exp: Doc<"experiments">): boolean {
       approvedLegacy && (exp.status === "completed" || exp.status === "failed" || exp.status === "cancelled")));
 }
 
-function canReadExperiment(exp: Doc<"experiments">, readToken?: string): boolean {
+export function canReadExperiment(exp: Doc<"experiments">, readToken?: string): boolean {
   return isPublicDemo(exp) || sameToken(exp.readToken, readToken);
 }
 
