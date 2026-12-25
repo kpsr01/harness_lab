@@ -271,7 +271,6 @@
  .lab4-compact .lab4-arm{padding-inline:5px}
  .lab4-compact .lab4-example[data-partner]{padding:8px 9px;margin-bottom:6px}
 }
-@media(max-width:550px) and (max-height:900px){.lab4-compact .lab4-footer{display:none}.lab4-compact{padding-bottom:5px}}
 @media(max-width:550px) and (max-height:820px){
  .lab4-compact .lab4-heading p,.lab4-compact .lab4-task-description{display:none}
  .lab4-compact .lab4-heading{margin-bottom:10px}
