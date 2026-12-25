@@ -370,7 +370,7 @@ function WorkspacePane({
               whiteSpace: "nowrap",
             }}
           >
-            {run ? run.harnessName : isChallenger ? "Challenger" : "Baseline"}
+            {isChallenger ? "Harness 2" : "Harness 1"}
           </strong>
           {justUpdated && (
             <span className="badge badge-emerald mono" style={{ fontSize: 10 }}>

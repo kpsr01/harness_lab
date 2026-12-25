@@ -4,8 +4,18 @@ import { CheckCircle2, Circle, LoaderCircle, XCircle, Timer, CircleAlert } from 
 import { hasCompleteGrade } from "@/lib/grader/validity";
 import type { LiveRunDoc } from "@/components/RunLane";
 import { LiveElapsed } from "./LiveElapsed";
+import { MODULE_LIST, PROVIDER_MODELS } from "@/lib/modules/registry";
 import "./comparison.css";
 
+function runLabel(run:LiveRunDoc|null) {
+  if(!run)return {short:"Waiting",full:"Waiting",model:""};
+  const modules=run.enabledModules.map(id=>MODULE_LIST.find(m=>m.id===id)?.shortLabel??id);
+  const full=modules.length?modules.join(", "):"Pi core only";
+  const short=modules.length>2?modules.slice(0,2).join(", ")+` +${modules.length-2}`:full;
+  const id=run.modelLabel.split("/").at(-1);
+  const model=Object.values(PROVIDER_MODELS).flat().find(m=>m.id===id)?.label??run.modelLabel;
+  return {short,full,model};
+}
 function grade(run: LiveRunDoc | null) {
   return run?.status === "completed" && hasCompleteGrade(run.evaluation) ? run.evaluation : null;
 }
@@ -37,7 +47,7 @@ export function ExperimentScorecard({ baseline, challenger, running, replay, leg
     <div className="cmp-lane-summary">
       {lanes.map(({role,title,run,evaluation})=><article className={`cmp-summary cmp-summary-${role}`} key={role}>
         <header><span className="cmp-lane-name"><span className="cmp-lane-marker">{role === "baseline" ? "1" : "2"}</span>{title}</span><Status run={run} replay={replay}/></header>
-        <div className="cmp-harness-label">{run?.harnessName ?? "Waiting"}{run?.modelLabel && <span> · {run.modelLabel}</span>}</div>
+        <div className="cmp-harness-label">{runLabel(run).model&&<span title={run?.modelLabel}>{runLabel(run).model} · </span>}<span title={runLabel(run).full}>{runLabel(run).short}</span></div>
         <dl className="cmp-stats"><div><dt><Timer size={12}/> {run?.status === "completed" ? "Coding time" : running ? "Run clock" : "Elapsed"}</dt><dd><LiveElapsed source={run} replay={replay}/></dd></div><div><dt>Checks passed</dt><dd>{evaluation ? <>{evaluation.passedChecks}<small>/{evaluation.totalChecks}</small></> : "—"}</dd></div><div><dt>Model cost (est.)</dt><dd className="cmp-cost">{run?.metrics.estimatedCostUsd == null ? "—" : `$${run.metrics.estimatedCostUsd.toFixed(4)}`}</dd></div></dl>
         {evaluation && <div className="cmp-check-track" aria-hidden="true"><i style={{width:`${Math.max(0,Math.min(100, evaluation.passedChecks / evaluation.totalChecks * 100))}%`}}/></div>}
       </article>)}

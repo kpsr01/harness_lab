@@ -35,7 +35,7 @@ import type { TrialProposal } from "@/lib/analysis/trace-xray";
 import { ExperimentDebrief } from "@/components/ExperimentDebrief";
 import { SponsorReceipts } from "@/components/SponsorProof";
 import { createSponsorLab, type SponsorLabId } from "@/lib/modules/sponsor-labs";
-import { ExperimentArena, moduleTitle } from "@/components/ExperimentArena";
+import { ExperimentArena, moduleTitle, taskDisplayName } from "@/components/ExperimentArena";
 import { ExperimentScorecard } from "@/components/ExperimentScorecard";
 import { ComparisonWorkspace } from "@/components/ComparisonWorkspace";
 import { hasCompleteGrade } from "@/lib/grader/validity";
@@ -1283,7 +1283,7 @@ export function HarnessLabApp() {
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <h1 style={{ margin: 0, fontSize: 19, fontWeight: 700, letterSpacing: "-0.02em" }}>
-                  {liveState?.experiment.title ?? "Live Comparison"}
+                  {liveState ? taskDisplayName(liveState.experiment.taskSlug,liveState.experiment.title) : "Comparison"}
                 </h1>
                 {(viewingReplay || liveState?.experiment.runMode === "replay") && (
                   <span className="badge badge-amber">{liveState?.experiment.runMode === "replay" ? "LEGACY REPLAY" : "RECORDED LIVE RUN"}</span>

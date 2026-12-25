@@ -36,6 +36,7 @@ const SHORT: Partial<Record<ModuleId,string>> = {
   supermemory:"Recall project decisions", verification_loop:"Run checks and retry", code_search:"Find relevant source",
 };
 const modelName = (h: HarnessConfig) => PROVIDER_MODELS[h.model.provider]?.find(m=>m.id===h.model.modelId)?.label ?? h.model.modelId;
+export function taskDisplayName(slug: string, fallback: string) { return TASK_NAMES[slug] ?? fallback; }
 export function moduleTitle(id: string) { return MODULE_LIST.find(m=>m.id===id)?.shortLabel ?? id; }
 
 function metricFor(lab: typeof SPONSOR_LABS[number], record: ArenaExperiment|undefined) {
@@ -83,7 +84,7 @@ export function ExperimentArena({
           <select id="demo-task" value={selectedTaskSlug} onChange={e=>onChooseTask(e.target.value)} disabled={loading||launching}>
             {loading&&<option value={selectedTaskSlug}>Loading tasks…</option>}
             {!loading&&tasks.length===0&&<option value={selectedTaskSlug}>No challenges available</option>}
-            {tasks.map(t=><option key={t.slug} value={t.slug}>{TASK_NAMES[t.slug]??t.title}</option>)}
+            {tasks.map(t=><option key={t.slug} value={t.slug}>{taskDisplayName(t.slug,t.title)}</option>)}
             <option value="custom">Custom task…</option>
           </select>
           <button className="lab4-text-action lab4-task-detail" onClick={onConfigure}>Details <ArrowUpRight size={13}/></button>
