@@ -663,10 +663,7 @@ export function HarnessLabApp() {
       (!customTask.githubRepo || (customTask.githubRepo.repository.trim() && /^[0-9a-f]{40}$/i.test(customTask.githubRepo.commitSha))));
 
   const featuredTaskSlugs = ["checkout-release-audit", "firecrawl-buildbreak-spec", "react-kanban-memory-followup"];
-  const primaryTasks = [
-    ...featuredTaskSlugs.map((slug) => tasks.find((task) => task.slug === slug)).filter((task): task is ReadinessTask => !!task),
-    ...tasks.filter((task) => task.slug === selectedTaskSlug && !featuredTaskSlugs.includes(task.slug)),
-  ];
+  const primaryTasks = featuredTaskSlugs.map((slug) => tasks.find((task) => task.slug === slug)).filter((task): task is ReadinessTask => !!task);
   const taskChoice = (task: ReadinessTask) => (
     <button key={task.slug} type="button" className={`choice-card ${selectedTaskSlug === task.slug ? "selected" : ""}`} onClick={() => handleSelectTask(task.slug)}>
       <span className="choice-title">{taskDisplayName(task.slug, task.title)}</span>
@@ -730,9 +727,9 @@ export function HarnessLabApp() {
             {primaryTasks.map(taskChoice)}
           </div>
           <details className="wizard-other-tasks">
-            <summary>More coding challenges ({tasks.filter((task) => !featuredTaskSlugs.includes(task.slug) && task.slug !== selectedTaskSlug).length})</summary>
+            <summary>More coding challenges ({tasks.filter((task) => !featuredTaskSlugs.includes(task.slug)).length}){activeTask && !featuredTaskSlugs.includes(selectedTaskSlug) ? ` · Selected: ${taskDisplayName(activeTask.slug, activeTask.title)}` : ""}</summary>
             <div className="choice-grid">
-              {tasks.filter((task) => !featuredTaskSlugs.includes(task.slug) && task.slug !== selectedTaskSlug).map(taskChoice)}
+              {tasks.filter((task) => !featuredTaskSlugs.includes(task.slug)).map(taskChoice)}
             </div>
           </details>
           <div className="choice-grid wizard-custom-task">
