@@ -2,24 +2,24 @@
 
 - **Project:** Harness Lab
 - **Event:** Build Break
-- **What it does:** Interactive coding-agent harness laboratory with live isolated paired experiments, measured context, and a durable evidence-guided module evolution loop validated on a separate frozen task.
+- **What it does:** Two copies of the same coding agent do the same job, and one has an extra tool. Watch both runs, guess which one passed more checks, then see the grades. Or set up your own pair and watch it live.
 - **Live app:** https://harness-lab-plum.vercel.app
 - **Repo:** https://github.com/kpsr01/harness_lab
 - **Frontend:** Vercel
 - **Convex deployment:** https://colorful-narwhal-887.convex.cloud
 - **Components:** none
 - **Partner stack:** convex, firecrawl, daytona, mastra, supermemory, anchorbrowser
-- **Convex features:** schema, tables, indexes, queries, protected mutations, internal mutations, scheduled functions, realtime queries
-- **Auth:** Other (signed anonymous visitor sessions for judges; protected operational routes remain separate; optional WorkOS unconfigured)
+- **Convex features:** schema, tables, indexes, queries, mutations, internal mutations, internal actions, scheduled functions, realtime queries
+- **Auth:** Other (signed anonymous visitor sessions, so judges never sign in; admin routes are separate)
 - **AI models:** claude-sonnet-5-6, claude-opus-5-6, claude-haiku-5-5, gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, gemini-helium, gemini-4-neon, gemini-3.8-flash (via @earendil-works/pi-ai; Anthropic claude-haiku-5-5 verified live post-upgrade; OpenAI and Gemini server keys unconfigured, BYOK validated without live paid calls)
 - **Started:** 2026-12-24T06:57:41Z
-- **Last updated:** 2026-12-24T18:28:00Z
+- **Last updated:** 2026-12-25T08:15:00Z
 
 ## Partner evidence
 
 The stack above identifies the six publicly observed integrations. The evidence endpoint distinguishes an installed or configured adapter from a successful operation.
 
-- **Convex:** persisted tasks, harness versions, paired runs, reactive event streams, scheduled leases, independently recorded grades, and durable Evolution orchestration. Public production queries and the published study returned successfully (`convex/schema.ts`, `convex/experiments.ts`, `convex/evolution.ts`, `src/components/HarnessLabApp.tsx`).
+- **Convex:** persisted tasks, harness versions, paired runs, reactive event streams, scheduled leases, independently recorded grades, and durable Evolution orchestration. Public production queries and the published study returned successfully (`convex/schema.ts`, `convex/experiments.ts`, `convex/evolution.ts`, live guess totals: `convex/guesses.ts`, `src/components/Guess.tsx`, `src/components/RunView.tsx`).
 - **Firecrawl:** real scrape/search from the Firecrawl-only controlled external-spec runs; see the linked benchmark table below (`src/lib/partners/firecrawl.ts`, `src/lib/agent/pi-runner.ts`).
 - **Daytona:** real isolated coding sandboxes and separate grading sandboxes; publicly observed provisioned-run events and completed independent grades (`src/lib/partners/daytona.ts`, `src/lib/worker/experiment-worker.ts`, `src/lib/grader/runner.ts`).
 - **Mastra:** real paired-run orchestration outside the Pi core; public workflow-completed adapter events, including controlled runs (`src/lib/partners/mastra.ts`, `src/lib/worker/experiment-worker.ts`).
@@ -28,10 +28,8 @@ The stack above identifies the six publicly observed integrations. The evidence 
 - **Anchor Browser:** three successful real Chromium DOM/CSS inspections in a [direct CDP comparison](https://harness-lab-plum.vercel.app/?experiment=j57cmezs6939xpf5vmgxe7wrg58mppkt), after earlier HTTP 401/403 failures. Uses ordinary Anchor cloud browser sessions, not the hosted code-execution API (`src/lib/partners/anchorbrowser.ts`, `src/lib/partners/anchor-cdp.ts`).
 
 Additional source-wired adapters (not counted as publicly working integrations):
-- **WorkOS:** optional AuthKit operator login with allowlist; unconfigured in production (`src/lib/partners/workos.ts`, `src/app/api/auth/workos/login/route.ts`).
 - **Sentry:** optional redacted error capture, unconfigured in production (`src/lib/partners/sentry.ts`, `src/instrumentation.ts`).
 - **Instabox:** optional alternate VM adapter, unconfigured in production (`src/lib/partners/instabox.ts`).
-- **Composio:** optional admin-authorized GitHub issue proxy, local contracts only and unconfigured in production (`src/lib/partners/composio.ts`).
 
 ## Log
 
@@ -110,3 +108,14 @@ Prioritized the direct Anchor Browser, Firecrawl and Supermemory tools in both c
 
 ### Dec 25 IST — original visual coding challenges inspired by AI Colosseum
 Reviewed the public AI Colosseum / Frontend Forge project (https://github.com/kpsr01/openai-buildweek) for its paired, frozen visual briefs and live rendered canvas. Created two new self-contained fictional fixtures during Build Break: Signal 24 event landing build and Cedar Clinic accessibility repair. No source, assets, prior generated outputs or benchmark results from the older project were copied. Independent Chromium graders have 10 and 11 checks respectively; the original starter/reference pairs score 0/10→10/10 and 1/11→11/11. Each task is isolated and no registration/booking is real. The visual comparison now defaults to the live rendered workspace for visual tasks; all HTML-backed tasks support interactive previews, alongside Activity, Verification, and file/diff views. Linked shared viewport controls set both isolated frames to the same 390px or 1280px CSS width. See docs/UI_FORGE_BENCHMARKS.md.
+
+### 2026-12-25 - Rebuilt around one guess
+The app had grown into a control panel, and visitors had to hunt for the point. Rebuilt it around a single question: which agent passed more checks, the plain one or the one with an extra tool? The first screen now shows two recorded runs with the grades sealed, three buttons to guess with, and then the grades and what the tool cost (`src/components/Showcase.tsx`, `src/components/Guess.tsx`).
+
+- **New in Convex:** a `guesses` table and a `guessTotals` table, a mutation that keeps the first guess per browser and only accepts published, finished runs, and a live query so every open page sees the count move (`convex/guesses.ts`, `convex/schema.ts`).
+- **New picture:** each run is drawn as smoke in a wind tunnel, straight from its recorded steps. One line per check, one bump per step (`src/lib/trace/flow.ts`, `src/components/Tunnel.tsx`).
+- **Setup is one sentence:** model, job, tool. Everything else moved behind "More settings" (`src/components/Builder.tsx`). Visitors can guess during a live run too.
+- **Recordings come with the page:** the server reads the three published runs from Convex and refreshes them every 15 minutes, so the first screen does not wait for a connection (`src/lib/recordings.ts`).
+- **Removed:** the X-Ray panel, context microscope panel, scorecards, debriefs, sponsor panels and modals, and the Composio and WorkOS adapters, which never ran in production. Published results were not touched, including the ones where a tool failed or did not help.
+
+The agent runner, graders, budgets and earlier Convex functions are unchanged. Local checks: 104 tests plus 2 browser grading tests with Chromium, type check, production build, and screenshots at 1440, 1280 and 390 pixels wide.

@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useConvex } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import type { LiveEventDoc } from "./RunLane";
+import type { EventLike } from "@/lib/trace/lane";
+
+export interface LiveEventDoc extends EventLike { _id: string }
 
 type Role = "baseline" | "challenger";
 type EventWindow = { hasOlder: boolean; oldestSeq: number | null; newestSeq: number | null };

@@ -1,5 +1,3 @@
-import { COMPOSIO_ENV, isComposioConfigured } from "./composio";
-import { isWorkOSConfigured } from "./workos";
 import type { ModelProvider, PartnerReadiness } from "@/lib/types/harness";
 
 function hasEnv(name: string): boolean {
@@ -18,20 +16,9 @@ export function getPartnerReadinessList(): PartnerReadiness[] {
     hasEnv("ANCHORBROWSER_API_KEY") || hasEnv("ANCHOR_API_KEY");
   const firecrawlConfigured = hasEnv("FIRECRAWL_API_KEY");
   const instaboxConfigured = hasEnv("INSTABOX_API_KEY");
-  const workosConfigured = isWorkOSConfigured();
   const sentryConfigured = hasEnv("SENTRY_DSN") || hasEnv("NEXT_PUBLIC_SENTRY_DSN");
 
   const partners: PartnerReadiness[] = [
-    {
-      id: "composio",
-      name: "Composio",
-      role: "Operator-authorized read-only GitHub issue intake for private custom tasks",
-      configured: isComposioConfigured(),
-      mode: isComposioConfigured() ? "configured" : "unconfigured",
-      requiredEnvVars: [...COMPOSIO_ENV],
-      missingEnvVars: missingVars([...COMPOSIO_ENV]),
-      docsUrl: "https://docs.composio.dev/reference/api-reference/tools/postToolsExecuteProxy",
-    },
     {
       id: "convex",
       name: "Convex",
@@ -111,16 +98,6 @@ export function getPartnerReadinessList(): PartnerReadiness[] {
       missingEnvVars: sentryConfigured ? [] : ["SENTRY_DSN"],
       mode: sentryConfigured ? "configured" : "unconfigured",
       docsUrl: "https://docs.sentry.io",
-    },
-    {
-      id: "workos",
-      name: "WorkOS AuthKit",
-      role: "Hosted authentication for allowlisted experiment operators",
-      configured: workosConfigured,
-      mode: workosConfigured ? "configured" : "unconfigured",
-      docsUrl: "https://workos.com/docs/authkit",
-      requiredEnvVars: ["WORKOS_CLIENT_ID", "WORKOS_API_KEY", "WORKOS_REDIRECT_URI", "WORKOS_OPERATOR_USER_IDS", "HARNESS_LAB_ACCESS_TOKEN"],
-      missingEnvVars: missingVars(["WORKOS_CLIENT_ID", "WORKOS_API_KEY", "WORKOS_REDIRECT_URI", "WORKOS_OPERATOR_USER_IDS", "HARNESS_LAB_ACCESS_TOKEN"]),
     },
   ];
   return partners.map((partner) => ({

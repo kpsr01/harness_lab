@@ -99,6 +99,18 @@ const evolutionTrialValidator = v.object({
   reason: v.optional(v.string()), baseline: v.optional(evolutionScoreValidator), variant: v.optional(evolutionScoreValidator),
 });
 export default defineSchema({
+  // Visitors guess which agent scored higher before the grades are shown.
+  // One row per visitor and experiment, plus one running total to subscribe to.
+  guesses: defineTable({
+    experimentId: v.id("experiments"),
+    visitor: v.string(),
+    pick: v.union(v.literal("a"), v.literal("b"), v.literal("same")),
+  }).index("by_experiment_visitor", ["experimentId", "visitor"]),
+  guessTotals: defineTable({
+    experimentId: v.id("experiments"),
+    a: v.number(), b: v.number(), same: v.number(),
+  }).index("by_experiment", ["experimentId"]),
+
   evolutionStudies: defineTable({
     guestOwnerId:v.optional(v.string()),
     status: v.union(v.literal("queued"),v.literal("running"),v.literal("completed"),v.literal("failed"),v.literal("cancelled")),

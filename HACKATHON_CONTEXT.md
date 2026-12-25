@@ -74,7 +74,7 @@ Source of truth: `.agents/skills/buildbreak/references/partners.md`. Use these e
 ## 5. Original V1 Integrations Status (Source / Configuration at Dec 24 Audit)
 
 ### Verified in Repository (Active Code/Config)
-- **`convex` (Convex):** Authoritative schema (`convex/schema.ts`), 12 indexes, queries/mutations (`convex/experiments.ts`), and live `useQuery` subscriptions (`src/components/HarnessLabApp.tsx`).
+- **`convex` (Convex):** Authoritative schema (`convex/schema.ts`), 12 indexes, queries/mutations (`convex/experiments.ts`), and live `useQuery` subscriptions (`src/components/RunView.tsx`).
 - **`daytona` (Daytona):** `@daytonaio/sdk` isolated coding sandbox backend (`src/lib/partners/daytona.ts`) — verified live on Vercel.
 - **`mastra` (Mastra):** Active experiment preflight planning and comparative synthesis outside the Pi agent loop (`src/lib/partners/mastra.ts`).
 - **`supermemory` (Supermemory):** `supermemory` v5 namespace-isolated memory adapter & warm ADR seeding (`src/lib/partners/supermemory.ts`, `src/lib/worker/experiment-worker.ts`).
@@ -98,6 +98,6 @@ Source of truth: `.agents/skills/buildbreak/references/partners.md`. Use these e
 ## 7. Remaining Setup and Submission
 
 1. Coordinate the upgraded Convex functions and Next.js deployment using the existing authenticated accounts; see [deployment checklist](docs/DEPLOYMENT_CHECKLIST.md).
-2. Configure independent server-only worker and operator access secrets, trusted app origin, and optional WorkOS AuthKit. Never share secrets publicly.
+2. Configure independent server-only worker and operator access secrets, trusted app origin. Never share secrets publicly.
 3. Perform bounded live smoke tests with authorized partner/model credits, including updated browser and memory modules; verify real event and grader evidence. Update actual partner status and commit references in `hackathon.md`.
 4. Confirm Luma registration and eligibility, prepare a concise demo recording and submit on https://buildbreak.sh/ before Dec 27 at 11:59 PM PT (Dec 28, 1:29 PM IST). Do not present scripted or hypothetical results as measured facts.
