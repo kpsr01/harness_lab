@@ -41,9 +41,14 @@ export function ExperimentScorecard({ baseline, challenger, running, replay, leg
   const aReduction = equal && finiteTime && aTime! < bTime! ? Math.round((1 - aTime! / bTime!) * 100) : 0;
   const delta = comparable ? b!.passedChecks - a!.passedChecks : 0;
   const outcome = running ? "Experiment running" : !comparable ? "No comparable completed results" : reduction > 0 ? `Harness 2: ${reduction}% less time, same correctness.` : aReduction > 0 ? `Harness 1: ${aReduction}% less time, same correctness.` : equal ? "Equal verified correctness" : `Harness ${delta > 0 ? 2 : 1} passed ${Math.abs(delta)} more check${Math.abs(delta) === 1 ? "" : "s"}.`;
+  const winner = delta > 0 ? challenger : baseline;
+  const loser = delta > 0 ? baseline : challenger;
+  const timeTradeoff = comparable && delta !== 0 && finiteTime ? `The run with more passing checks took ${winner!.metrics.elapsedMs! > loser!.metrics.elapsedMs! ? "longer" : winner!.metrics.elapsedMs! < loser!.metrics.elapsedMs! ? "less time" : "the same time"}` : null;
+  const costTradeoff = winner?.metrics.estimatedCostUsd != null && loser?.metrics.estimatedCostUsd != null ? winner.metrics.estimatedCostUsd > loser.metrics.estimatedCostUsd ? "had higher estimated model cost" : winner.metrics.estimatedCostUsd < loser.metrics.estimatedCostUsd ? "had lower estimated model cost" : "had equal estimated model cost" : null;
   const lanes = [{role:"baseline",title:"Harness 1",run:baseline,evaluation:a},{role:"challenger",title:"Harness 2",run:challenger,evaluation:b}] as const;
   return <section className="cmp-scorecard" aria-label="Experiment results">
     <div className="cmp-overview"><h2>{outcome}</h2><span>{running ? "Live" : replay ? "Recorded run" : "Single paired run"}</span></div>
+    {timeTradeoff && <p className="cmp-tradeoff">{timeTradeoff}{costTradeoff ? ` and ${costTradeoff}` : ""}. Single paired run; not a general performance claim.</p>}
     <div className="cmp-lane-summary">
       {lanes.map(({role,title,run,evaluation})=><article className={`cmp-summary cmp-summary-${role}`} key={role}>
         <header><span className="cmp-lane-name"><span className="cmp-lane-marker">{role === "baseline" ? "1" : "2"}</span>{title}</span><Status run={run} replay={replay}/></header>

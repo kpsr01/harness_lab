@@ -149,3 +149,20 @@
 .cmp-viewport-controls button[aria-pressed=true]{border-color:var(--cmp-accent);color:var(--cmp-accent);background:#eef1ff;font-weight:650}
 .cmp-rendered-viewport{width:100%;min-width:0;background:#f2f3f5;overflow:hidden;display:flex;justify-content:center;align-items:flex-start}
 .cmp-viewport-size{position:relative;overflow:hidden;background:white;flex:none}
+
+.compare-stage .cmp-change-summary{font-size:12px;font-weight:600;color:var(--cmp-accent);margin:8px 0 0}
+.compare-stage .cmp-change-summary+.demo-result-config{margin-top:4px}
+@media(max-width:550px){
+  .compare-stage .compare-header{display:grid;gap:14px}
+  .compare-stage .compare-header>div:last-child{justify-content:flex-start;gap:6px}
+  .cmp-lane-summary{grid-template-columns:1fr}
+  .cmp-summary,.cmp-summary+.cmp-summary{padding:0;border-left:0}
+  .cmp-summary+.cmp-summary{border-top:1px solid var(--cmp-line);padding-top:15px;margin-top:15px}
+  .cmp-harness-label{margin-bottom:10px}
+  .cmp-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .cmp-stats>div:last-child{grid-column:auto}
+  .cmp-stats dd{font-size:24px}
+  .cmp-stats dd.cmp-cost{font-size:16px;margin-top:8px}
+  .cmp-check-track{margin-top:11px}
+}
+.cmp-tradeoff{font-size:12px;color:var(--cmp-muted);line-height:1.5;margin:-8px 0 15px}
