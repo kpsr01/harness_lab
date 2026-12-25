@@ -183,7 +183,7 @@ tbody th, tbody td { padding: 10px 12px 10px 0; border-top: 1px solid var(--pain
 .run-head h1 span { color: var(--ink-soft); }
 .run-head p { margin-top: 8px; color: var(--ink-soft); }
 .run-actions { display: flex; gap: 10px; flex: none; }
-.tabs { display: flex; gap: 28px; margin: 28px 0 20px; border-bottom: 1px solid var(--paint-line); overflow-x: auto; }
+.tabs { display: flex; gap: 28px; margin: 28px 0 20px; border-bottom: 1px solid var(--paint-line); }
 .tabs button { padding: 10px 0 11px; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; background: none; font-weight: 500; white-space: nowrap; }
 .tabs [aria-pressed="true"] { border-color: var(--ink); font-weight: 650; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
