@@ -43,6 +43,7 @@ const SHORT: Partial<Record<ModuleId,string>> = {
 };
 const modelName = (h: HarnessConfig) => PROVIDER_MODELS[h.model.provider]?.find(m=>m.id===h.model.modelId)?.label ?? h.model.modelId;
 export function taskDisplayName(slug: string, fallback: string) { return TASK_NAMES[slug] ?? fallback; }
+export function taskSummary(slug: string, fallback: string) { return TASK_SUMMARIES[slug] ?? fallback; }
 export function moduleTitle(id: string) { return MODULE_LIST.find(m=>m.id===id)?.shortLabel ?? id; }
 
 function metricFor(lab: typeof SPONSOR_LABS[number], record: ArenaExperiment|undefined) {
@@ -56,12 +57,12 @@ function metricFor(lab: typeof SPONSOR_LABS[number], record: ArenaExperiment|und
 
 export function ExperimentArena({
   tasks, selectedTaskSlug, baseline, challenger, partners, sandboxBackend, configDiff,
-  recent, loading, launching, launchReady, authenticated, isolatedModule, publishDemo, onPublishDemo, onStudy, onChooseTask, onToggleModule,
+  recent, loading, launching, launchReady, authenticated, launchIssue, onResolveLaunchIssue, isolatedModule, publishDemo, onPublishDemo, onStudy, onChooseTask, onToggleModule,
   onIsolateModule, onLaunch, onConfigure, onModelKeys, onOpenExperiment, onPartners, onSponsorLab, onCustomize, onCopyHarness, onResetHarness, customReady, customTitle,
 }: {
   tasks: ArenaTask[]; selectedTaskSlug: string; baseline: HarnessConfig; challenger: HarnessConfig; partners: PartnerReadiness[];
   sandboxBackend: SandboxBackend; configDiff: ConfigDiffItem[]; recent: ArenaExperiment[]; loading: boolean; launching: boolean;
-  launchReady: boolean; authenticated: boolean; isolatedModule: ModuleId | null; publishDemo: boolean;
+  launchReady: boolean; authenticated: boolean; launchIssue: string | null; onResolveLaunchIssue?: () => void; isolatedModule: ModuleId | null; publishDemo: boolean;
   onPublishDemo: (publish: boolean) => void; onStudy: () => void; onChooseTask: (slug: string) => void;
   onToggleModule: (role:"baseline"|"challenger",id:ModuleId) => void; onIsolateModule: (id:ModuleId) => void;
   onLaunch:()=>void; onConfigure:()=>void; onModelKeys:()=>void; onOpenExperiment:(id:string)=>void; onPartners:()=>void;
@@ -84,21 +85,22 @@ export function ExperimentArena({
   const roles=["baseline","challenger"] as const;
   return <main id="main-content" className={`lab4 ${allModules||optionsOpen||visible.length>FEATURE_ORDER.length?"lab4-expanded":"lab4-compact"}`}>
     <div className="lab4-heading">
-      <div><h1>Which tools help a coding agent?</h1><p>Same task. Two harnesses. Independent checks.</p></div>
+      <div><h1>Run the same coding task twice. See what changed.</h1><p>Change one harness capability. Compare independent checks, time and model cost.</p></div>
     </div>
     <section className="lab4-proof" aria-label="Featured recorded comparison">
       <div className="lab4-proof-story"><span className="lab4-proof-kicker">Recorded comparison · Anchor Browser</span><h2>Test a checkout before release</h2><p>Same task, with and without browser inspection.</p></div>
       <div className="lab4-proof-result">
         {featuredMetric?<><div className="lab4-proof-numbers"><span>{featuredMetric.values[0]}</span><ArrowRight size={20} aria-hidden="true"/><strong>{featuredMetric.values[1]}</strong></div><small>{featuredMetric.note} · single paired run</small></>:<span className="lab4-proof-unavailable">Recorded result unavailable</span>}
       </div>
-      <div className="lab4-proof-actions"><button className="lab4-proof-replay" disabled={!featuredMetric||launching} onClick={()=>onOpenExperiment(featured.record)}>Inspect result <ArrowUpRight size={16}/></button><button className="lab4-text-action" disabled={!featuredReady||launching} onClick={()=>onSponsorLab(featured.id)}>Try this setup <ArrowRight size={14}/></button></div>
+      <div className="lab4-proof-actions"><button className="lab4-proof-replay" disabled={!featuredMetric||launching} onClick={()=>onOpenExperiment(featured.record)}>Inspect result <ArrowUpRight size={16}/></button><button className="lab4-text-action" disabled={launching} onClick={()=>onSponsorLab(featured.id)}>Load setup <ArrowRight size={14}/></button></div>
+      {!featuredReady&&<p className="lab4-proof-readiness">Running this setup requires Anchor Browser and Daytona integrations. You can still inspect its recorded result.</p>}
     </section>
     <div className="lab4-bridge"><h2>Run your own comparison</h2><button className="lab4-text-action" onClick={()=>setOtherExamplesOpen(v=>!v)} aria-expanded={otherExamplesOpen}>Other recorded results <ChevronDown size={14}/></button></div>
     {otherExamplesOpen&&<div className="lab4-other-examples" aria-label="Other recorded comparisons">{SPONSOR_LABS.filter(lab=>lab.id!==featured.id).map(lab=>{
       const record=recent.find(r=>r._id===lab.record&&r.runMode==="live"&&r.status==="completed");
       const metric=metricFor(lab,record);
       const available=partners.some(p=>p.id===lab.partner&&p.configured)&&partners.some(p=>p.id==="daytona"&&p.configured);
-      return <article key={lab.id} className="lab4-other-example"><div><span>{lab.name}</span><strong>{lab.title}</strong>{metric?<small>{metric.values[0]} → {metric.values[1]} · {metric.note}</small>:<small>Recorded result unavailable</small>}</div><div><button disabled={!metric||launching} onClick={()=>onOpenExperiment(lab.record)}>Inspect result</button><button disabled={!available||launching} onClick={()=>onSponsorLab(lab.id)}>Use setup</button></div></article>;
+      return <article key={lab.id} className="lab4-other-example"><div><span>{lab.name}</span><strong>{lab.title}</strong>{metric?<small>{metric.values[0]} → {metric.values[1]} · {metric.note}</small>:<small>Recorded result unavailable</small>}</div><div><button disabled={!metric||launching} onClick={()=>onOpenExperiment(lab.record)}>Inspect result</button><button disabled={launching} title={!available?`Running requires ${lab.name} and Daytona integrations`:undefined} onClick={()=>onSponsorLab(lab.id)}>Load setup</button></div></article>;
     })}</div>}
     <div className="lab4-body">
       <section className="lab4-workspace demo-workbench" aria-label="Build an experiment">
@@ -112,7 +114,7 @@ export function ExperimentArena({
           </select>
           <button className="lab4-text-action lab4-task-detail" onClick={onConfigure}>Details <ArrowUpRight size={13}/></button>
         </div>
-        {(activeTask||customReady)&&<p className="lab4-task-description">{activeTask ? TASK_SUMMARIES[activeTask.slug]??activeTask.description : customTitle}</p>}
+        {(activeTask||customReady)&&<p className="lab4-task-description">{activeTask ? taskSummary(activeTask.slug,activeTask.description) : customTitle}</p>}
         <div className="lab4-matrix">
           <div className="lab4-matrix-head"><div className="lab4-feature-head"><span>Capabilities</span><button className="lab4-text-action" onClick={onCopyHarness} disabled={launching}>Copy A → B</button></div>
             {roles.map((role,i)=>{const h=i===0?baseline:challenger;return <div className="lab4-arm" key={role}>
@@ -135,6 +137,7 @@ export function ExperimentArena({
             <button className="lab4-text-action" onClick={()=>setOptionsOpen(v=>!v)} aria-expanded={optionsOpen}>Advanced options <ChevronDown size={13}/></button></div>
           <button className="lab4-run" disabled={!canLaunch} onClick={onLaunch}><Play size={15} fill="currentColor"/> {launching?"Starting…":!authenticated?"Preparing session…":!launchReady?"Check configuration":"Run comparison"} <span aria-hidden="true">→</span></button>
         </div>
+        {authenticated && !launchReady && launchIssue && <div className="lab4-launch-issue" role="status">{launchIssue}{onResolveLaunchIssue && <button type="button" className="lab4-text-action" onClick={onResolveLaunchIssue}>Configure <ArrowRight size={13}/></button>}</div>}
         {optionsOpen&&<div className="lab4-options">
           <span>Workspace: {sandboxBackend}</span>
           <label><input type="checkbox" checked={publishDemo} onChange={e=>onPublishDemo(e.target.checked)}/> Publish seeded comparison</label>

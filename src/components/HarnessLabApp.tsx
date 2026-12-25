@@ -35,7 +35,7 @@ import type { TrialProposal } from "@/lib/analysis/trace-xray";
 import { ExperimentDebrief } from "@/components/ExperimentDebrief";
 import { SponsorReceipts } from "@/components/SponsorProof";
 import { createSponsorLab, type SponsorLabId } from "@/lib/modules/sponsor-labs";
-import { ExperimentArena, moduleTitle, taskDisplayName } from "@/components/ExperimentArena";
+import { ExperimentArena, moduleTitle, taskDisplayName, taskSummary } from "@/components/ExperimentArena";
 import { ExperimentScorecard } from "@/components/ExperimentScorecard";
 import { ComparisonWorkspace } from "@/components/ComparisonWorkspace";
 import { hasCompleteGrade } from "@/lib/grader/validity";
@@ -456,6 +456,10 @@ export function HarnessLabApp() {
       return !partner || partnerMap.get(partner)?.configured;
     })
   );
+  const missingProvider = [baseline.model.provider, challenger.model.provider].find((provider) => !effectiveProviders[provider]?.configured);
+  const missingPartner = [sandboxBackend, ...[...baseline.enabledModules, ...challenger.enabledModules].map((id) => MODULE_LIST.find((module) => module.id === id)?.partnerId)].find((partner) => partner && !(partner === "local-isolated" ? session.allowLocalBackend && session.authenticated : partnerMap.get(partner)?.configured));
+  const launchIssue = !session.workerConfigured ? "Experiment runner unavailable" : missingProvider ? `Connect a ${missingProvider} model to run` : missingPartner ? `Connect ${partners.find((partner) => partner.id === missingPartner)?.name ?? missingPartner} to run` : null;
+  const launchIssueAction = !session.workerConfigured ? undefined : missingProvider ? () => setStep(2) : missingPartner ? () => setShowPartners(true) : undefined;
   const requestLive = async (pair?: { baseline: HarnessConfig; challenger: HarnessConfig }) => {
     let sourceToken: string | undefined;
     if (memoryMode !== "cold" && memorySourceId && activeTask?.memoryFollowUpOf) {
@@ -644,6 +648,18 @@ export function HarnessLabApp() {
     (customTask.title.trim().length > 0 && customTask.instructions.trim().length > 0 &&
       (!customTask.githubRepo || (customTask.githubRepo.repository.trim() && /^[0-9a-f]{40}$/i.test(customTask.githubRepo.commitSha))));
 
+  const featuredTaskSlugs = ["checkout-release-audit", "firecrawl-buildbreak-spec", "react-kanban-memory-followup"];
+  const primaryTasks = [
+    ...featuredTaskSlugs.map((slug) => tasks.find((task) => task.slug === slug)).filter((task): task is ReadinessTask => !!task),
+    ...tasks.filter((task) => task.slug === selectedTaskSlug && !featuredTaskSlugs.includes(task.slug)),
+  ];
+  const taskChoice = (task: ReadinessTask) => (
+    <button key={task.slug} type="button" className={`choice-card ${selectedTaskSlug === task.slug ? "selected" : ""}`} onClick={() => handleSelectTask(task.slug)}>
+      <span className="choice-title">{taskDisplayName(task.slug, task.title)}</span>
+      <p className="choice-body">{taskSummary(task.slug, task.description)}</p>
+    </button>
+  );
+
   return (
     <div className="studio-shell ux4-shell">
       {/* Minimal Studio Top Bar */}
@@ -673,7 +689,7 @@ export function HarnessLabApp() {
           tasks={tasks} selectedTaskSlug={selectedTaskSlug} baseline={baseline} challenger={challenger}
           partners={partners} sandboxBackend={sandboxBackend} configDiff={configDiff}
           recent={(recentExperiments ?? []).filter((entry) => entry.baselineRun && entry.challengerRun) as unknown as import("@/components/ExperimentArena").ArenaExperiment[]}
-          loading={!loaded} launching={launching || study?.status === "running"} launchReady={launchReady} authenticated={canRun}
+          loading={!loaded} launching={launching || study?.status === "running"} launchReady={launchReady} authenticated={canRun} launchIssue={launchIssue} onResolveLaunchIssue={launchIssueAction}
           isolatedModule={isolatedModule} publishDemo={!memorySourceId && publishDemo} onPublishDemo={(publish) => { if (!memorySourceId) setPublishDemo(publish); }} onStudy={handleLaunchStudy}
           onChooseTask={(slug) => { handleSelectTask(slug); if(slug==="custom")setStep(1); }} onToggleModule={toggleModule}
           onIsolateModule={isolateModule} onLaunch={handleLaunchLive} onConfigure={() => setStep(1)} onModelKeys={() => setStep(2)}
@@ -692,38 +708,20 @@ export function HarnessLabApp() {
             <div className="wizard-eyebrow">Step 1 of 4 · Task</div>
             <h1 className="wizard-title">Choose a coding challenge</h1>
             <p className="wizard-desc">
-              Each default challenge highlights a specific harness &amp; partner capability (Anchor Browser, Firecrawl Docs, or Supermemory) against the minimal 4-tool baseline — or define your own custom task.
+              Start with a recorded scenario or bring your own task. Both harnesses start from the same snapshot and are checked independently.
             </p>
           </div>
 
           <div className="choice-grid">
-            {tasks.map((task) => {
-              const selected = selectedTaskSlug === task.slug;
-              return (
-                <button
-                  key={task.slug}
-                  type="button"
-                  className={`choice-card ${selected ? "selected" : ""}`}
-                  onClick={() => handleSelectTask(task.slug)}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, width: "100%" }}>
-                    <span className="choice-title">{task.title}</span>
-                    <span className="badge mono">{task.difficulty}</span>
-                  </div>
-                  <p className="choice-body" style={{ margin: 0 }}>
-                    {task.description}
-                  </p>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 4 }}>
-                    {(task.recommendedModules ?? []).map((m) => (
-                      <span key={m} className="badge mono" style={{ fontSize: 10 }}>
-                        {m}
-                      </span>
-                    ))}
-                  </div>
-                </button>
-              );
-            })}
-
+            {primaryTasks.map(taskChoice)}
+          </div>
+          <details className="wizard-other-tasks">
+            <summary>More coding challenges ({tasks.filter((task) => !featuredTaskSlugs.includes(task.slug) && task.slug !== selectedTaskSlug).length})</summary>
+            <div className="choice-grid">
+              {tasks.filter((task) => !featuredTaskSlugs.includes(task.slug) && task.slug !== selectedTaskSlug).map(taskChoice)}
+            </div>
+          </details>
+          <div className="choice-grid wizard-custom-task">
             <button
               type="button"
               className={`choice-card ${selectedTaskSlug === "custom" ? "selected" : ""}`}
@@ -1295,7 +1293,8 @@ export function HarnessLabApp() {
                   </span>
                 )}
               </div>
-              <details className="demo-result-config"><summary>Configuration differences ({displayedDiff.length})</summary>              <div className="diff-chips" style={{ marginTop: 8 }}>
+              <p className="cmp-change-summary">{displayedDiff.length === 1 && displayedDiff[0].category === "module" && displayedDiff[0].baselineValue === "off" && displayedDiff[0].challengerValue === "on" ? `Harness 2 adds ${displayedDiff[0].field}` : displayedDiff.length === 0 ? "Same harness configuration" : `${displayedDiff.length} configuration differences`}</p>
+              <details className="demo-result-config"><summary>Inspect configuration</summary>              <div className="diff-chips" style={{ marginTop: 8 }}>
                 {displayedDiff.map((item) => (
                   <span key={item.field} className="diff-chip mono">
                     <strong>{item.field}:</strong> {item.baselineValue} → {item.challengerValue}
