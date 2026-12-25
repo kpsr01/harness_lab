@@ -16,7 +16,7 @@ export type PublicEvidenceRun = {
 };
 type Observation = { partner: PartnerId; ok: boolean; at: number; experimentId?: string };
 
-const mockTested = new Set<PartnerId>(["anchorbrowser", "instabox", "mastra", "workos", "supermemory", "composio"]);
+const mockTested = new Set<PartnerId>(["anchorbrowser", "instabox", "mastra", "supermemory"]);
 const partnerTools = {
   browser_inspect: "anchorbrowser",
   browser_code: "anchorbrowser",

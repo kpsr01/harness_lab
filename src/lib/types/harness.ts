@@ -39,9 +39,7 @@ export type PartnerId =
   | "firecrawl"
   | "mastra"
   | "instabox"
-  | "sentry"
-  | "workos"
-  | "composio";
+  | "sentry";
 
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high";
 
