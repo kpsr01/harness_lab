@@ -18,7 +18,8 @@ function Tally({ experimentId, answer }: { experimentId: string; answer: Pick })
   const totals = useQuery(api.guesses.totals, { experimentId: experimentId as Id<"experiments"> });
   if (!totals) return null;
   const everyone = totals.a + totals.b + totals.same;
-  if (everyone < 2) return null;
+  if (!everyone) return null;
+  if (everyone === 1) return <> You’re the first to guess on this one.</>;
   return <> {totals[answer]} of {everyone} people got it right.</>;
 }
 

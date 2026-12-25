@@ -127,7 +127,7 @@ export function Builder({ busy, sessionReady, toolReady, providerReady, error, o
     <div className="builder-go">
       <button type="button" className="button primary" disabled={busy || !sessionReady || !!problem || !customReady} onClick={launch}>{busy ? "Starting…" : repeat > 1 ? `Run the test ${repeat} times` : "Run the test"}</button>
       <button type="button" className="link" aria-expanded={more} aria-controls="more-settings" onClick={() => setMore(value => !value)}>{more ? "Fewer settings" : "More settings"}</button>
-      <p role="status">{error ?? problem ?? (sessionReady ? "Free to try, no sign-in." : "Getting ready…")}</p>
+      <p role="status">{error ?? (sessionReady ? problem ?? "Free to try, no sign-in." : "Getting ready…")}</p>
     </div>
 
     {more && <div className="settings" id="more-settings">
