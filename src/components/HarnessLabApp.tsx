@@ -457,9 +457,23 @@ export function HarnessLabApp() {
     })
   );
   const missingProvider = [baseline.model.provider, challenger.model.provider].find((provider) => !effectiveProviders[provider]?.configured);
-  const missingPartner = [sandboxBackend, ...[...baseline.enabledModules, ...challenger.enabledModules].map((id) => MODULE_LIST.find((module) => module.id === id)?.partnerId)].find((partner) => partner && !(partner === "local-isolated" ? session.allowLocalBackend && session.authenticated : partnerMap.get(partner)?.configured));
-  const launchIssue = !session.workerConfigured ? "Experiment runner unavailable" : missingProvider ? `Connect a ${missingProvider} model to run` : missingPartner ? `Connect ${partners.find((partner) => partner.id === missingPartner)?.name ?? missingPartner} to run` : null;
-  const launchIssueAction = !session.workerConfigured ? undefined : missingProvider ? () => setStep(2) : missingPartner ? () => setShowPartners(true) : undefined;
+  const missingSandbox = sandboxBackend === "local-isolated"
+    ? !(session.allowLocalBackend && session.authenticated)
+    : !partnerMap.get(sandboxBackend)?.configured;
+  const missingModulePartner = [...baseline.enabledModules, ...challenger.enabledModules]
+    .map((id) => MODULE_LIST.find((module) => module.id === id)?.partnerId)
+    .find((partner) => partner && !partnerMap.get(partner)?.configured);
+  const launchIssue = !session.workerConfigured ? "Experiment runner unavailable"
+    : missingProvider ? `Connect a ${missingProvider} model to run`
+    : missingSandbox ? `Choose a configured sandbox to run`
+    : missingModulePartner ? `Disable ${partners.find((partner) => partner.id === missingModulePartner)?.name ?? missingModulePartner} or configure its integration to run`
+    : null;
+  const launchIssueAction = !session.workerConfigured ? undefined
+    : missingProvider ? () => setStep(2)
+    : missingSandbox ? () => setStep(1)
+    : missingModulePartner ? () => document.querySelector(".lab4-matrix")?.scrollIntoView({block:"center"})
+    : undefined;
+  const launchIssueActionLabel = missingProvider ? "Choose model" : missingSandbox ? "Choose sandbox" : "Review capabilities";
   const requestLive = async (pair?: { baseline: HarnessConfig; challenger: HarnessConfig }) => {
     let sourceToken: string | undefined;
     if (memoryMode !== "cold" && memorySourceId && activeTask?.memoryFollowUpOf) {
@@ -689,7 +703,7 @@ export function HarnessLabApp() {
           tasks={tasks} selectedTaskSlug={selectedTaskSlug} baseline={baseline} challenger={challenger}
           partners={partners} sandboxBackend={sandboxBackend} configDiff={configDiff}
           recent={(recentExperiments ?? []).filter((entry) => entry.baselineRun && entry.challengerRun) as unknown as import("@/components/ExperimentArena").ArenaExperiment[]}
-          loading={!loaded} launching={launching || study?.status === "running"} launchReady={launchReady} authenticated={canRun} launchIssue={launchIssue} onResolveLaunchIssue={launchIssueAction}
+          loading={!loaded} launching={launching || study?.status === "running"} launchReady={launchReady} authenticated={canRun} launchIssue={launchIssue} onResolveLaunchIssue={launchIssueAction} launchIssueActionLabel={launchIssueActionLabel}
           isolatedModule={isolatedModule} publishDemo={!memorySourceId && publishDemo} onPublishDemo={(publish) => { if (!memorySourceId) setPublishDemo(publish); }} onStudy={handleLaunchStudy}
           onChooseTask={(slug) => { handleSelectTask(slug); if(slug==="custom")setStep(1); }} onToggleModule={toggleModule}
           onIsolateModule={isolateModule} onLaunch={handleLaunchLive} onConfigure={() => setStep(1)} onModelKeys={() => setStep(2)}

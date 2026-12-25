@@ -57,12 +57,12 @@ function metricFor(lab: typeof SPONSOR_LABS[number], record: ArenaExperiment|und
 
 export function ExperimentArena({
   tasks, selectedTaskSlug, baseline, challenger, partners, sandboxBackend, configDiff,
-  recent, loading, launching, launchReady, authenticated, launchIssue, onResolveLaunchIssue, isolatedModule, publishDemo, onPublishDemo, onStudy, onChooseTask, onToggleModule,
+  recent, loading, launching, launchReady, authenticated, launchIssue, onResolveLaunchIssue, launchIssueActionLabel, isolatedModule, publishDemo, onPublishDemo, onStudy, onChooseTask, onToggleModule,
   onIsolateModule, onLaunch, onConfigure, onModelKeys, onOpenExperiment, onPartners, onSponsorLab, onCustomize, onCopyHarness, onResetHarness, customReady, customTitle,
 }: {
   tasks: ArenaTask[]; selectedTaskSlug: string; baseline: HarnessConfig; challenger: HarnessConfig; partners: PartnerReadiness[];
   sandboxBackend: SandboxBackend; configDiff: ConfigDiffItem[]; recent: ArenaExperiment[]; loading: boolean; launching: boolean;
-  launchReady: boolean; authenticated: boolean; launchIssue: string | null; onResolveLaunchIssue?: () => void; isolatedModule: ModuleId | null; publishDemo: boolean;
+  launchReady: boolean; authenticated: boolean; launchIssue: string | null; onResolveLaunchIssue?: () => void; launchIssueActionLabel: string; isolatedModule: ModuleId | null; publishDemo: boolean;
   onPublishDemo: (publish: boolean) => void; onStudy: () => void; onChooseTask: (slug: string) => void;
   onToggleModule: (role:"baseline"|"challenger",id:ModuleId) => void; onIsolateModule: (id:ModuleId) => void;
   onLaunch:()=>void; onConfigure:()=>void; onModelKeys:()=>void; onOpenExperiment:(id:string)=>void; onPartners:()=>void;
@@ -137,7 +137,7 @@ export function ExperimentArena({
             <button className="lab4-text-action" onClick={()=>setOptionsOpen(v=>!v)} aria-expanded={optionsOpen}>Advanced options <ChevronDown size={13}/></button></div>
           <button className="lab4-run" disabled={!canLaunch} onClick={onLaunch}><Play size={15} fill="currentColor"/> {launching?"Starting…":!authenticated?"Preparing session…":!launchReady?"Check configuration":"Run comparison"} <span aria-hidden="true">→</span></button>
         </div>
-        {authenticated && !launchReady && launchIssue && <div className="lab4-launch-issue" role="status">{launchIssue}{onResolveLaunchIssue && <button type="button" className="lab4-text-action" onClick={onResolveLaunchIssue}>Configure <ArrowRight size={13}/></button>}</div>}
+        {authenticated && !launchReady && launchIssue && <div className="lab4-launch-issue" role="status">{launchIssue}{onResolveLaunchIssue && <button type="button" className="lab4-text-action" onClick={onResolveLaunchIssue}>{launchIssueActionLabel} <ArrowRight size={13}/></button>}</div>}
         {optionsOpen&&<div className="lab4-options">
           <span>Workspace: {sandboxBackend}</span>
           <label><input type="checkbox" checked={publishDemo} onChange={e=>onPublishDemo(e.target.checked)}/> Publish seeded comparison</label>
