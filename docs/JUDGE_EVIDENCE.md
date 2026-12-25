@@ -1,4 +1,4 @@
-# Judge-facing production evidence
+# Results and how we test
 
 [Live app](https://harness-lab-plum.vercel.app/) · [Published run history](https://harness-lab-plum.vercel.app/) · [Live partner evidence](https://harness-lab-plum.vercel.app/api/readiness/evidence)
 
@@ -82,9 +82,9 @@ Observed elapsed time decreased 6.2%, model cost 4.2%, and input tokens 4.3%; eq
 - Firecrawl: real retrieval/tool results in the documentation studies.
 - Supermemory: real indexing, recall, search and save events from the warm seeded fixture.
 - Anchor Browser: direct CDP sessions successfully inspected the live rendered preview; earlier 401 and 403 failures remain public.
-- Sentry, WorkOS, Instabox, Composio: optional code paths, unconfigured in production; no claim of successful live use.
+- Sentry, Instabox: optional code paths, unconfigured in production; no claim of successful live use.
 
-Open [Harness Lab](https://harness-lab-plum.vercel.app/). The sponsor lab panel lets you load any of the three exact controlled setups or replay its actual record. The partner receipts below each scorecard show worker-observed operations and recovered checks, not just configured badges. You can also choose a seeded task, keep the model equal, enable just one module, select Daytona and the appropriate memory mode, then run the comparison. In Experiment options, isolate one module to repeat a three-pair study. Evolution selects candidates from the small approved list and tests the champion on a separate unseen task.
+Open [Harness Lab](https://harness-lab-plum.vercel.app/). The first screen holds the three recorded tests. "See what they did" opens the full record with every check and step, and "Run it live" starts a new pair with the same setup.
 
 The initial five public A/B pairs and three Evolution pairs produced 16 lane runs ($0.079683 estimated model cost). Two additional Anchor retest pairs produced four more lane runs, one failed integration verification and one successful. Including the normal-vs-code pair, these 22 lane runs had observed estimated model cost of $0.098113 (not a final bill).
 

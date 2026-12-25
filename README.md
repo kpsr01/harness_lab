@@ -1,60 +1,58 @@
-# Harness Lab — Agent Wind Tunnel
+# Harness Lab
 
-**The wind tunnel for coding agents. Design, compare and evolve harnesses using real evidence.**
+**Guess what one extra tool does to a coding agent.**
 
-Freeze the model and repo snapshot. Add a single tool, memory layer, or runtime policy. Watch two Pi-core agents work in parallel, compare verified outcomes, inspect the evidence, then refine and rerun. Built for **Convex Build Break Week 2**.
+Two copies of the same agent get the same job. One of them also gets a tool: live docs, a web browser, or a memory of past decisions. Watch both work, guess which one passes more checks, then see the grades.
 
-[Live app](https://harness-lab-plum.vercel.app/) · [Experiment design and earlier run evidence](docs/EXPERIMENT_DESIGN.md) · [Deployment checklist](docs/DEPLOYMENT_CHECKLIST.md)
+[Open the app](https://harness-lab-plum.vercel.app/) (no sign-in) · [Results and how we test](docs/JUDGE_EVIDENCE.md) · [Build log](hackathon.md)
 
-## Start here: real, inspectable results
+![Harness Lab](public/demo/gallery.png)
 
-![Recorded single-module Supermemory comparison showing 3/6 versus 6/6 independent checks](public/demo/single-module-proof.png)
+Built for Convex Build Break, Week 2.
 
-[Watch the 80-second recorded product demo](https://harness-lab-plum.vercel.app/demo/harness-lab.mp4) · [Download the gallery screenshot](public/demo/gallery.png)
+## Why
 
-- [Supermemory single-module comparison](https://harness-lab-plum.vercel.app/?experiment=j57dwrwbsy7vaw17p4sct0hbn18mpxnk): 3/6 → 6/6 checks, same Haiku model and frozen task. A seeded synthetic ADR archive was indexed and recalled via Supermemory; this is not real prior-session transfer.
-- **Three Firecrawl-only pairs:** [1](https://harness-lab-plum.vercel.app/?experiment=j572m50jf4c7hh4x5b577h7rfs8mqnk5), [2](https://harness-lab-plum.vercel.app/?experiment=j574n0bwrq39w5a7y00g7zm4nx8mpv2m), [3](https://harness-lab-plum.vercel.app/?experiment=j575af8rb9cd6ks044vjp6w7058mpfxa). 6/18 → 18/18 checks at higher time and cost; no statistical significance claimed.
-- [Published Evolution study](https://harness-lab-plum.vercel.app/?evolution=k1709zpkq1qbw7mt5wbm0qbpk18mqs61): two training trials accepted/rejected modules based on real independent measurements and a separate holdout caught an efficiency regression. All outcomes are included.
-- [Complete benchmark evidence](docs/JUDGE_EVIDENCE.md): measured pairs, costs, evaluator details, partner verification, and limitations.
+People add tools to coding agents and hope. Harness Lab changes one thing at a time and measures it, and the answer is often a surprise:
 
-## What to explore
+| One extra tool | Checks passed | Time | Model cost |
+| --- | --- | --- | --- |
+| [Live docs, Firecrawl](https://harness-lab-plum.vercel.app/?experiment=j572m50jf4c7hh4x5b577h7rfs8mqnk5) | 2 of 6 → 6 of 6 | 16.0s → 47.3s | $0.0027 → $0.0102 |
+| [A web browser, Anchor Browser](https://harness-lab-plum.vercel.app/?experiment=j576q1v0k84ycmf0c2y7g6309d8mqqgx) | 9 of 9 → 9 of 9 | 38.3s → 15.0s | $0.0030 → $0.0020 |
+| [Project memory, Supermemory](https://harness-lab-plum.vercel.app/?experiment=j57dwrwbsy7vaw17p4sct0hbn18mpxnk) | 3 of 6 → 6 of 6 | 17.3s → 15.3s | $0.0026 → $0.0028 |
 
-- **Evolution Lab:** trigger a durable, budgeted, evidence-guided search through approved harness modules. Each generation is an actual paired run; observe branching lineage, accepted/rejected changes, cost/time Pareto front and a separate frozen queue holdout. Close the browser without losing the study. Optionally publish a sanitized completed summary.
-- **Context Microscope:** compare per-turn context growth, categorized serialized bytes, provider-reported input, output, cache and reasoning token totals, and compaction deltas. Category byte counts are not exact token attribution.
-- **Tunable modules:** adjust supported, range-checked options (goal retries, context compaction, retrieval limits, browser viewport) and export the effective configuration.
-- **Frozen benchmark pack:** six seeded challenges, including a compact original reproduction of a real open-source duplicate-credit bug, multi-file configuration navigation and a separate worker-queue transfer test. [Provenance and frozen hashes](docs/benchmark-pack.md).
+Each row is one recorded pair with the same model on both sides (Claude Haiku 5.5). The docs pair was repeated twice more with the same scores. The memory test uses made-up notes that we wrote, not a real earlier session, and the checkout in the browser test is a simulation. These are single observations, not statistics. Runs where the tool failed or did not help stay published.
 
-- **Experiment Arena:** task and control/challenger blueprints, module selection, live comparison, advanced configuration, and published experiment history.
-- **Harness X-Ray:** synchronized recorded or live execution timelines, partner/error/repetition evidence, and an evidence-based suggestion for the next single-variable experiment.
-- **Comparison debrief:** deterministic result summary with links into the trace; visitors can optionally request one bounded AI interpretation of the sanitized evidence. Not a causal judge and not a substitute for deterministic grading.
-- **Ablation study:** a three-pair repeat sequence with identical task/model/settings and a single module change, explicit experiment budget, medians, ranges, and incomplete-trial reporting.
-- **Bring your own model keys:** OpenAI and Gemini inputs on the Models step. A visitor can race both providers simultaneously, with request-scoped API keys that are not persisted or exported. API billing is separate from consumer subscriptions.
-- **Public pinned GitHub code:** choose a small public repo and full commit SHA as a custom starting snapshot. Both agents get the same archive; strict size/type/path checks and no local backend. Custom runs stay private.
-- **Cross-session memory:** select an authorized private previous live run with actual memory writes, and test a related held-out task in a new role-isolated namespace. A synthetic archive mode is separately labeled. Live provider smoke testing remains necessary.
-- **Portable harness:** export the actual selected compatible configuration and shared Pi runtime for use in a fresh Daytona sandbox. An old configuration exported against a newer engine is not bit-for-bit historical reproduction.
+## What you can do
 
-## Architecture and partner integration
+- **Guess.** Three recorded tests. The grades stay sealed until you pick, and your guess joins a live count of everyone else's.
+- **Try your own.** Choose a model, a job and a tool in one sentence, and watch two agents work live. Under "More settings" are all twelve tools, limits, your own job or a public GitHub commit, and your own OpenAI or Gemini key. Your key is used for that request only.
+- **Auto-tune.** The agent tries one tool at a time, keeps those that help, and then sits a final test on a job it has never seen. In [the published search](https://harness-lab-plum.vercel.app/?evolution=k1709zpkq1qbw7mt5wbm0qbpk18mqs61) the winner did worse on that last test, which is why it exists.
+- **Take the agent with you.** Download agent B as a script you can run.
 
-| Partner | Product role |
-| --- | --- |
-| Convex | Harness versions, tasks, paired runs, real-time traces, transactional launch limits, leases, cancellation and optional debrief records |
-| Daytona | Fresh remote coding workspaces and separate credential-free grading workspaces |
-| Firecrawl | Live external documentation search and retrieval module |
-| Anchor Browser | Native CDP cloud browser, optional DOM code mode for the isolated live preview |
-| Supermemory | Isolated project memory with authenticated same-role prior-run transfer, verified recall and separately labeled seeded ADR fallback |
-| Mastra | Workflow for real paired execution and comparison synthesis, outside the Pi runtime |
-| Sentry | Optional redacted error capture and operation tracing |
-| Instabox | Optional alternate VM backend; configuration and live validation required |
-| WorkOS | Optional AuthKit admin login, limited to explicitly allowlisted identities |
-| Composio | Optional configured admin-only GitHub issue intake via documented read-only proxy and explicit allowlist |
+## How it works
 
-Partner configuration and successful runtime evidence are distinct. Convex, Daytona, Firecrawl, Mastra, Supermemory and Anchor Browser have successful public runtime evidence. Anchor initially returned HTTP 401 and 403; the supported direct CDP integration subsequently performed three real DOM/CSS inspections. Other optional adapters are not live-verified. Never count credential presence or a dependency alone as a successful integration.
+1. Convex stores the two setups and the job, and reserves a slot for the pair.
+2. Mastra starts both agents. Each gets its own fresh Daytona machine with the same files.
+3. The agents run on [Pi](https://github.com/earendil-works/pi) with four basic tools: read, write, edit and bash. The extra tool is the only difference.
+4. Every step is written to Convex, and every open page updates as it happens.
+5. The finished code goes to a separate machine with no credentials, where a fixed set of checks decides the score. The agent's own opinion never counts.
 
-For browser ablations, enable Anchor Browser in both lanes and change only **Module parameters → Browser mode**: Normal snapshot or DOM code mode (model-authored JavaScript on the sandboxed task preview, not arbitrary server execution). The same remote browser, task, and independent evaluator are used; speed/cost are measured, not assumed.
+| Partner | What it does here | Code |
+| --- | --- | --- |
+| Convex | Runs, live steps, guesses and totals, run slots and time limits, scheduled auto-tune | [`convex/`](convex) |
+| Daytona | One machine per agent, another one for grading | [`daytona.ts`](src/lib/partners/daytona.ts) |
+| Mastra | Runs the two agents as a pair | [`mastra.ts`](src/lib/partners/mastra.ts) |
+| Firecrawl | The live docs tool | [`firecrawl.ts`](src/lib/partners/firecrawl.ts) |
+| Anchor Browser | The web browser tool | [`anchorbrowser.ts`](src/lib/partners/anchorbrowser.ts) |
+| Supermemory | The project memory tool | [`supermemory.ts`](src/lib/partners/supermemory.ts) |
 
-All harnesses use the same Pi core runner with a minimal four-tool baseline: `read`, `write`, `edit`, `bash`. Optional modules cover planning, persistence, parallel tools, code search, batch edits, diff review, read-before-edit, verification, compaction, browser access, docs retrieval and project memory.
+Sentry and Instabox adapters are in the code but are switched off in production, so we don't count them.
 
-## Quick start
+### Reading the picture
+
+Each run is drawn as air flowing past whatever the agent did. One line is one check. A bump is a step, as wide as the time it took, and orange bumps are calls to the extra tool. After a failed step the flow shakes. At the end, lines that break up are checks the code failed. The drawing comes straight from the recorded steps ([`src/lib/trace`](src/lib/trace)).
+
+## Run it yourself
 
 ```bash
 npm ci
@@ -63,30 +61,14 @@ npm test
 npm run build
 ```
 
-For local development, create or link a **development** Convex deployment using the approved CLI environment. Copy variable names from `.env.example` into `.env.local`. Configure your server-only worker secret in both Next.js and Convex, the trusted HTTPS app origin for scheduled Evolution callbacks, one LLM and remote provider credentials. Optional admin secret is only for private integrations. Set `HARNESS_LAB_ALLOW_LOCAL=1` only in trusted offline development; it is not true isolation and cannot be used in hosted production.
+For a local copy, link a **development** Convex deployment, copy the names in `.env.example` to `.env.local`, and add a worker token, a Daytona key and one model key. Then run `npm run dev`. The browser grading tests need Chromium: set `HARNESS_LAB_CHROMIUM_PATH` to yours, and `HARNESS_LAB_REQUIRE_BROWSER=1` to make them compulsory.
 
-Run `npm run dev`. Visitors can inspect recordings without spending model credits, or start real comparisons and Evolution studies with an automatically issued signed visitor session. No access token or sign-in is required for these workflows. Run/model budgets and existing sandbox/concurrency safety controls still apply, with no added visitor daily quota. Personal credentials remain request-scoped and private runs remain access-controlled.
+The app and the Convex functions ship together. Read the [deployment checklist](docs/DEPLOYMENT_CHECKLIST.md) first.
 
-Read [the paired deployment checklist](docs/DEPLOYMENT_CHECKLIST.md) before deploying this update; the app and Convex functions must be upgraded together.
+## Limits
 
-## Benchmark integrity
+- The check code is public, and an agent determined to cheat could try to. Treat scores as a demo, not a leaderboard.
+- Costs are model estimates. Machine and partner charges are not included.
+- Your own jobs are only graded if you give a command to check them.
 
-- Frozen task manifest, checked starting snapshot, provider/model settings, effective module options, budgets and evaluator version.
-- Independent verification in a separate credential-free grading environment. Seeded grader source is public; this is not a tamper-proof adversarial benchmark.
-- New Kanban evaluator uses actual Chromium rendering, geometry/contrast and interaction assertions. Browser setup failure is explicit failed/incomplete evidence, not a CSS-regex fallback.
-- Custom tasks without a verification command are ungraded. A custom command inside the workspace has weaker independence than the seeded verification workflow.
-- Earlier production runs remain historical observations; recorded replay is a read of the original run, not a new experiment. Different grader versions must not be pooled.
-- Model cost estimates omit other provider/infrastructure charges unless explicitly measured. Single observations and multi-variable comparisons do not establish causal or statistical superiority.
-
-Run `HARNESS_LAB_REQUIRE_BROWSER=1 npm test` on a machine with a working Playwright Chromium runtime to require the full visual tests. `HARNESS_LAB_CHROMIUM_PATH` can specify a trusted local executable.
-
-## Suggested judge demo
-
-1. Open the arena with the minimal control and a challenger. Select one module and view the config difference.
-2. Open the featured Supermemory single-module run (3/6 vs 6/6), inspect the independent checks and trace events, and explain the labeled synthetic archive. Compare the three separate Firecrawl-only pairs from the evidence table; the older multi-variable run is historical evidence only.
-3. Open the public Evolution study, inspect its accepted/rejected module lineage and held-out regression, then launch a fresh seeded pair if desired. Watch both event streams and the verification.
-4. Promote a candidate to the next control and export its real harness.
-
-See [experiment research and methodology](docs/EXPERIMENT_DESIGN.md) for references, limitations and actual original deployment measurements. Refresh `hackathon.md` only with demonstrated results.
-
-See [Evolution deployment and interpretation](docs/EVOLUTION_LAB.md) and [partner evidence](docs/PARTNER_EVIDENCE.md).
+More: [experiment design](docs/EXPERIMENT_DESIGN.md) · [jobs and their origins](docs/benchmark-pack.md) · [auto-tune](docs/EVOLUTION_LAB.md) · [interface notes](DESIGN.md)
