@@ -13,7 +13,7 @@
 - **Auth:** Other (signed anonymous visitor sessions, so judges never sign in; admin routes are separate)
 - **AI models:** claude-sonnet-5-6, claude-opus-5-6, claude-haiku-5-5, gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, gemini-helium, gemini-4-neon, gemini-3.8-flash (via @earendil-works/pi-ai; Anthropic claude-haiku-5-5 verified live post-upgrade; OpenAI and Gemini server keys unconfigured, BYOK validated without live paid calls)
 - **Started:** 2026-12-24T06:57:41Z
-- **Last updated:** 2026-12-25T08:15:00Z
+- **Last updated:** 2026-12-25T09:25:00Z
 
 ## Partner evidence
 
@@ -119,3 +119,10 @@ The app had grown into a control panel, and visitors had to hunt for the point. 
 - **Removed:** the X-Ray panel, context microscope panel, scorecards, debriefs, sponsor panels and modals, and the Composio and WorkOS adapters, which never ran in production. Published results were not touched, including the ones where a tool failed or did not help.
 
 The agent runner, graders, budgets and earlier Convex functions are unchanged. Local checks: 104 tests plus 2 browser grading tests with Chromium, type check, production build, and screenshots at 1440, 1280 and 390 pixels wide.
+
+### 2026-12-25 - 608a3e9 (released and checked in production)
+Released the redesign to production with its Convex functions, then checked the public site in a browser. All three recorded examples load and play, the published tests list 14 pairs, and the auto-tune page shows its full study. One test guess was stored and counted by the new Convex functions, and a second guess from the same browser was not counted.
+
+One new live pair ran from the public page with no sign-in (docs example, Claude Haiku 5.5, not published): plain agent 2 of 6 checks in 9.6s at $0.0016, with live docs 6 of 6 in 36.2s at $0.0095. Firecrawl answered 7 calls and Convex recorded 115 events. The same scores as the three published docs pairs.
+
+The check found four small faults, all fixed the same hour: no message for the first guess, a stray scrollbar beside the run tabs, a wrong request for an API key while the page was loading, and a replay clock that could start below zero (`src/components/Guess.tsx`, `src/components/Builder.tsx`, `src/components/Tunnel.tsx`). The demo video and screenshots were remade from the live site (`public/demo`).
