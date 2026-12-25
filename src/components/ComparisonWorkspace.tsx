@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Check, X, Minus, ChevronDown } from "lucide-react";
 import { hasCompleteGrade } from "@/lib/grader/validity";
 import { RunLane, type LiveRunDoc, type LiveEventDoc } from "./RunLane";
-import { SideBySideUiPreview } from "./SideBySideUiPreview";
+import { SideBySideUiPreview, isVisualTask } from "./SideBySideUiPreview";
 
 type Pane = "activity" | "verification" | "workspace";
 
@@ -41,8 +41,8 @@ export function ComparisonWorkspace({ taskSlug, baselineRun, challengerRun, base
   legacyReplay?: boolean;
 }) {
   const [selected, setSelected] = useState<Pane | null>(null);
-  const pane = selected ?? (running || legacyReplay ? "activity" : "verification");
-  const nav: Array<{id: Pane; label: string}> = [{id:"activity",label:"Activity"},{id:"verification",label:"Verification"},{id:"workspace",label:"Workspace"}];
+  const pane = selected ?? (!legacyReplay && isVisualTask(taskSlug) ? "workspace" : running || legacyReplay ? "activity" : "verification");
+  const nav: Array<{id: Pane; label: string}> = [{id:"activity",label:"Activity"},{id:"verification",label:"Verification"},{id:"workspace",label:isVisualTask(taskSlug)?"Live preview":"Workspace"}];
   return <section className="cmp-workspace" aria-label="Inspect comparison">
     <nav className="cmp-workspace-nav" aria-label="Comparison view">
       {nav.map(({id,label})=><button type="button" key={id} aria-pressed={pane === id} onClick={()=>setSelected(id)}>{label}</button>)}
