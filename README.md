@@ -20,7 +20,7 @@ People add tools to coding agents and hope. Harness Lab changes one thing at a t
 | [A web browser, Anchor Browser](https://harness-lab-plum.vercel.app/?experiment=j576q1v0k84ycmf0c2y7g6309d8mqqgx) | 9 of 9 → 9 of 9 | 38.3s → 15.0s | $0.0030 → $0.0020 |
 | [Project memory, Supermemory](https://harness-lab-plum.vercel.app/?experiment=j57dwrwbsy7vaw17p4sct0hbn18mpxnk) | 3 of 6 → 6 of 6 | 17.3s → 15.3s | $0.0026 → $0.0028 |
 
-Each row is one recorded pair with the same model on both sides (Claude Haiku 5.5). The docs pair was repeated twice more with the same scores. The memory test uses made-up notes that we wrote, not a real earlier session, and the checkout in the browser test is a simulation. These are single observations, not statistics. Runs where the tool failed or did not help stay published.
+Each row is one recorded pair with the same model on both sides (Claude Haiku 5.5). The docs pair was repeated twice more with the same scores. In all three, the agents' machines could not open the Build Break site, so only the agent with the docs tool could look up the rules: read it as access against no access. The memory test uses made-up notes that we wrote, not a real earlier session, and the checkout in the browser test is a simulation. These are single observations, not statistics. Runs where the tool failed or did not help stay published.
 
 ## What you can do
 

@@ -8,6 +8,7 @@ import { laneTitle, Tunnel } from "./Tunnel";
 import { Output } from "./Output";
 import { useEventArchive } from "./useEventArchive";
 import { GuessBar, GuessResult, Quiet, type Pick } from "./Guess";
+import { recordNote } from "@/lib/modules/examples";
 import { PROVIDER_MODELS } from "@/lib/modules/registry";
 import { answerOf, dollars, isActive, seconds, toLane, verdict, type EventLike, type Lane, type RunLike } from "@/lib/trace/lane";
 import { TASKS, taskName } from "@/lib/copy";
@@ -153,6 +154,7 @@ export function RunView({ id, readToken, manageToken, series, onHome, onAgain, o
         {!live && result.settled && a?.grade && b?.grade && <GuessResult pick={guess} answer={answerOf(a, b)} />}
         <h1>{live ? "Two agents are working on it" : result.headline || "This run stopped early."} {result.cost && <span>{result.cost}</span>}</h1>
         <p>{models.join(" and ")}{models.length === 1 && " on both sides"}.{other.length > 0 && ` Also different: ${other.map(item => item.field.toLowerCase()).join(", ")}.`}{readToken && " Private to this browser."}</p>
+        {!live && recordNote(id) && <p className="run-note">{recordNote(id)}</p>}
       </div>
       <div className="run-actions">
         {live && (manageToken || readToken) && <button type="button" className="button" onClick={stop}>Stop</button>}

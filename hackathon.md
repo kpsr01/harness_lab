@@ -49,7 +49,7 @@ Moved grading off the agents' machines: a second Daytona machine without credent
 ### 2026-12-24 - c5aa13e
 Added auto-tune, a study that Convex schedules step by step (`convex/evolution.ts`), and removed the sign-in for visitors. Then ran controlled pairs in production, one tool changed at a time:
 
-- **Live docs (Firecrawl), three pairs:** 2 of 6 checks became 6 of 6 each time. Median time went from 17.1s to 43.0s, and model cost from $0.0027 to $0.0129.
+- **Live docs (Firecrawl), three pairs:** 2 of 6 checks became 6 of 6 each time. Median time went from 17.1s to 43.0s, and model cost from $0.0027 to $0.0129. The plain agent's machine could not open the site it needed, so this is access against no access.
 - **Project memory (Supermemory), one pair:** 3 of 6 became 6 of 6, with a made-up archive of three past decisions that is labeled as such.
 - **Browser (Anchor), one pair:** both passed 6 of 6, but the browser call failed with HTTP 401. A second try got a 403.
 - **Auto-tune, one study:** the setup that won training cost 17.6% more on the unseen job, so it is marked as regressed.

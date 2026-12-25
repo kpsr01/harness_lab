@@ -146,7 +146,8 @@ export function Tunnel({ a, b, checks, autoPlay = false, sealed = false, job, re
   }, [live]);
 
   const clockOf = (lane: Lane | null) => !lane ? 0
-    : live ? isActive(lane) ? Math.max(0, now - (lane.origin ?? now)) : laneEnd(lane)
+    // An agent's clock stops when it hands in its code, not when the grader is done.
+    : live ? isActive(lane) ? Math.min(lane.codingEnd ?? DONE, Math.max(0, now - (lane.origin ?? now))) : laneEnd(lane)
     : Math.min(at, raceEnd(lane));
   // A live tunnel grows in steps so the picture doesn't slide on every tick.
   const span = live ? Math.max(30_000, Math.ceil((Math.max(clockOf(a), clockOf(b)) * 1.12) / 15_000) * 15_000) : longest;

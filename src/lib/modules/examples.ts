@@ -7,7 +7,7 @@ export const EXAMPLES = [
     id: "docs", partner: "firecrawl", module: "firecrawl_docs", task: "firecrawl-buildbreak-spec", memoryMode: "cold",
     record: "j572m50jf4c7hh4x5b577h7rfs8mqnk5",
     repeats: ["j574n0bwrq39w5a7y00g7zm4nx8mpv2m", "j575af8rb9cd6ks044vjp6w7058mpfxa"], answer: "b",
-    note: "We ran this three times and got the same scores every time.",
+    note: "The plain agent’s machine couldn’t open the website, so it had no way to look up the rules. Three runs gave the same scores.",
   },
   {
     id: "browser", partner: "anchorbrowser", module: "anchor_browser", task: "checkout-release-audit", memoryMode: "cold",
@@ -22,6 +22,8 @@ export const EXAMPLES = [
 ] as const satisfies readonly {
   id: string; partner: PartnerId; module: ModuleId; task: string; memoryMode: MemoryMode; record: string; repeats: readonly string[]; answer: "a" | "b" | "same"; note: string;
 }[];
+/** What a reader should know before trusting a recorded run, if it is one of the examples. */
+export const recordNote = (id: string) => EXAMPLES.find(({ record, repeats }) => [record, ...repeats].some(item => item === id))?.note;
 export type Example = typeof EXAMPLES[number];
 export type ExampleId = Example["id"];
 
