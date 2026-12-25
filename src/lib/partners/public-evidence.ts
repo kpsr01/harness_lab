@@ -1,4 +1,5 @@
 import type { PartnerId, PartnerReadiness } from "@/lib/types/harness";
+import { eventOutcome } from "../../../convex/evidence";
 
 type PublicEvent = {
   kind: string;
@@ -17,41 +18,6 @@ export type PublicEvidenceRun = {
 type Observation = { partner: PartnerId; ok: boolean; at: number; experimentId?: string };
 
 const mockTested = new Set<PartnerId>(["anchorbrowser", "instabox", "mastra", "supermemory"]);
-const partnerTools = {
-  browser_inspect: "anchorbrowser",
-  browser_code: "anchorbrowser",
-  docs_fetch: "firecrawl",
-  docs_search: "firecrawl",
-  memory_search: "supermemory",
-  memory_save: "supermemory",
-} as const;
-
-// Only worker-produced event kinds and adapter-specific completion labels are
-// accepted here. Agent prose, enabled module lists, and replay/tool starts
-// never establish success. Never copy raw event detail into public readiness.
-export function eventOutcome(event: PublicEvent): { partner: PartnerId; ok: boolean } | undefined {
-  if (event.kind === "lifecycle" && event.title === "Mastra paired workflow completed") return { partner: "mastra", ok: true };
-  if (event.kind === "lifecycle" && event.title === "Mastra paired workflow failed") return { partner: "mastra", ok: false };
-  if (event.kind === "lifecycle" && event.title === "daytona sandbox provisioned") return { partner: "daytona", ok: true };
-  if (event.kind === "lifecycle" && event.title === "instabox sandbox provisioned") return { partner: "instabox", ok: true };
-  if (event.kind === "lifecycle" && event.title === "daytona sandbox provisioning failed") return { partner: "daytona", ok: false };
-  if (event.kind === "lifecycle" && event.title === "instabox sandbox provisioning failed") return { partner: "instabox", ok: false };
-  const partner = partnerTools[event.toolName as keyof typeof partnerTools];
-  if (!partner) return;
-  if (event.kind === "docs" && partner === "firecrawl") {
-    if (/^Firecrawl (?:error|search error)$/.test(event.title)) return { partner, ok: false };
-    if (/^Firecrawl (?:scraped |search: )/.test(event.title)) return { partner, ok: true };
-  }
-  if (event.kind === "browser" && partner === "anchorbrowser") {
-    if (event.title === "Anchor Browser error") return { partner, ok: false };
-    if (/^Anchor Browser: /.test(event.title)) return { partner, ok: true };
-  }
-  if (event.kind === "memory" && partner === "supermemory") {
-    if (/^memory_(?:save|search) unavailable$/.test(event.title)) return;
-    if (/^Supermemory (?:saved note$|search \(\d+ hits\)$|archive indexed and recalled \(\d+ ADRs\)$|previous-run recall verified$)/.test(event.title)) return { partner, ok: true };
-  }
-}
-
 /** Caller supplies only public, capability-free live-state responses. Re-check
  * live/seeded constraints defensively; no custom/private identifiers or content
  * are emitted, even when a malformed fixture is accidentally passed. */

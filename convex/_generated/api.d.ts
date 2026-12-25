@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as evidence from "../evidence.js";
 import type * as evolution from "../evolution.js";
 import type * as experiments from "../experiments.js";
 import type * as guesses from "../guesses.js";
@@ -21,6 +22,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  evidence: typeof evidence;
   evolution: typeof evolution;
   experiments: typeof experiments;
   guesses: typeof guesses;

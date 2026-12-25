@@ -7,8 +7,8 @@ import type { Id } from "../../convex/_generated/dataModel";
 
 export type Pick = "a" | "b" | "same";
 
-/** A tally that can't load should never take the page down with it. */
-class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
+/** An extra that can't load should never take the page down with it. */
+export class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() { return this.state.failed ? null : this.props.children; }
