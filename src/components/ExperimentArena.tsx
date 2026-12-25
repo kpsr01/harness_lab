@@ -35,6 +35,14 @@ export interface ArenaExperiment {
 }
 
 const CHALLENGE_COPY: Record<string, { label: string; title: string; description: string }> = {
+  "checkout-release-audit": {
+    label: "Browser QA", title: "Test a checkout before release",
+    description: "Qualify a simulated checkout on phone, tablet and desktop. Compare reusable browser audits and independently verified evidence.",
+  },
+  "responsive-incident-dashboard": {
+    label: "Browser debugging", title: "Repair an incident dashboard",
+    description: "Fix filtering, mobile layout and detail dialogs; validate the actual UI in Chromium.",
+  },
   "react-kanban-bugfix": {
     label: "01 / Visual debugging", title: "Fix a broken Kanban board",
     description: "Repair visual clipping, filter states, and state transitions. Compare the resulting apps in two live browser windows.",
@@ -63,10 +71,11 @@ function score(run: LiveRunDoc | null | undefined) {
 function LaneBlueprint({ harness, role, children }: { harness: HarnessConfig; role: "baseline" | "challenger"; children?: React.ReactNode }) {
   const model = PROVIDER_MODELS[harness.model.provider]?.find(m => m.id === harness.model.modelId)?.label ?? harness.model.modelId;
   return <article className={`demo-lane demo-${role}`}>
-    <div className="demo-lane-heading"><div className="demo-lane-letter">{role === "baseline" ? "A" : "B"}</div><div><h2>{role === "baseline" ? "Baseline" : "Challenger"}</h2><p>{role === "baseline" ? "Control harness" : "Your modified harness"}</p></div><span className="demo-model">{model}</span></div>
-    <div className="demo-core"><span className="demo-core-icon"><Terminal size={19}/></span><div><strong>Pi agent core</strong><div className="demo-tool-list">{["read","write","edit","bash"].map(tool => <code key={tool}>{tool}</code>)}</div></div></div>
-    {harness.enabledModules.includes("anchor_browser")&&<span className="demo-module selected"><Check size={13}/> {harness.moduleOptions.anchor_browser?.inspectionMode===1?"DOM code mode":"Normal browser snapshot"}</span>}
-    {role === "baseline" ? <div className="demo-vanilla">{harness.enabledModules.length ? harness.enabledModules.map(id => <span key={id} className="demo-module selected"><Check size={13}/> {moduleTitle(id)}</span>) : <><span className="demo-empty-dot"/><span>No additional capabilities</span></>}</div> : children}
+    <div className="demo-lane-heading"><div className="demo-lane-letter">{role === "baseline" ? "A" : "B"}</div><div><h2>{role === "baseline" ? "Baseline" : "Challenger"}</h2><p>{role === "baseline" ? "Control" : "Modified harness"}</p></div></div>
+    <div className="demo-model-line"><span>Model</span><strong className="demo-model">{model}</strong></div>
+    <div className="demo-core"><span className="demo-core-icon"><Terminal size={17}/></span><div><strong>Pi agent core</strong><div className="demo-tool-list">{["read","write","edit","bash"].map(tool => <code key={tool}>{tool}</code>)}</div></div></div>
+    {role === "baseline" ? <div className="demo-vanilla"><div className="demo-module-label">Added capabilities</div>{harness.enabledModules.length ? <div className="demo-chips">{harness.enabledModules.map(id => <span key={id} className="demo-module selected"><Check size={13}/> {moduleTitle(id)}</span>)}</div> : <p><span className="demo-empty-dot"/> None. The unchanged control.</p>}</div> : children}
+    {harness.enabledModules.includes("anchor_browser")&&<span className="demo-mode-note"><span/> {harness.moduleOptions.anchor_browser?.inspectionMode===1?"DOM code mode · remote Chromium":"Standard browser snapshot · remote Chromium"}</span>}
   </article>;
 }
 
@@ -108,25 +117,28 @@ export function ExperimentArena({
   const recommended = activeTask?.recommendedModules ?? [];
   const available = MODULE_LIST.filter(m => !m.partnerId || partners.some(p => p.id === m.partnerId && p.configured));
   // Always show active modules, and otherwise a short set of relevant options.
-  const primary = MODULE_LIST.filter(m => challenger.enabledModules.includes(m.id) || recommended.includes(m.id));
-  const visible = allModules ? MODULE_LIST : primary.length ? primary : available.slice(0, 4);
+  const active=MODULE_LIST.filter(m=>challenger.enabledModules.includes(m.id));
+  const suggested=available.filter(m=>!challenger.enabledModules.includes(m.id)&&recommended.includes(m.id)).slice(0,2);
+  const visible=allModules?MODULE_LIST:[...active,...(suggested.length?suggested:active.length?[]:available.slice(0,2))];
   const taskTitle = (task: ArenaTask) => CHALLENGE_COPY[task.slug]?.title ?? task.title;
   const canLaunch = !!activeTask && authenticated && launchReady && !launching;
   return <main id="main-content" className="demo-arena">
     <div className="demo-wrap">
-      <header className="demo-head">
-        <div><h1>Build a better<br className="demo-title-break"/> coding agent<span className="demo-title-period">.</span></h1><p>Same task, two harnesses. Change the tools, watch them run, measure what actually improves.</p></div>
-        <SponsorLabProof recent={recent} partners={partners} launching={launching} onLoad={onSponsorLab} onReplay={onOpenExperiment}/>
+      <header className="demo-intro">
+        <div><h1>One task. Two harnesses<span className="demo-title-period">.</span></h1><p>Change the tools, not just the model. Compare two coding agents with independently verified results.</p></div>
+        <div className="demo-protocol"><GitFork size={16}/><div><strong>Controlled experiment</strong><span>Same starting files · isolated VMs</span></div></div>
       </header>
+      <div className="demo-stage-grid">
       <section className="demo-workbench" aria-label="Build a comparison">
+        <div className="demo-workbench-head"><div><span className="demo-index">01</span><h2>Set up a comparison</h2></div><button onClick={onModelKeys} className="demo-link"><Settings2 size={15}/> Models &amp; API keys</button></div>
         <div className="demo-task">
-          <div className="demo-task-field"><label htmlFor="demo-task"><span className="demo-index">01</span> Pick a task</label><select id="demo-task" value={selectedTaskSlug} onChange={e => onChooseTask(e.target.value)} disabled={loading || launching}>
+          <div className="demo-task-field"><label htmlFor="demo-task">Coding task</label><select id="demo-task" value={selectedTaskSlug} onChange={e => onChooseTask(e.target.value)} disabled={loading || launching}>
             {loading && <option value={selectedTaskSlug}>Loading challenges…</option>}
             {!loading && tasks.length===0 && <option value={selectedTaskSlug}>No challenges available</option>}
             {tasks.map(t => <option key={t.slug} value={t.slug}>{taskTitle(t)}</option>)}
             <option value="custom">Custom task…</option>
           </select><p>{activeTask ? CHALLENGE_COPY[activeTask.slug]?.description ?? activeTask.description : loading ? "Loading experiment definitions." : "Choose a seeded task or configure your own."}</p></div>
-          <div className="demo-task-meta"><span><GitFork size={14}/> Same starting files</span><span><ShieldCheck size={14}/> Independent checks</span><button onClick={onModelKeys} className="demo-link"><Settings2 size={14}/> Models &amp; API keys</button></div>
+          <span className="demo-task-verified"><ShieldCheck size={14}/> Independently graded</span>
         </div>
         <div className="demo-split" aria-hidden="true"><span/><span className="demo-split-label"><GitFork size={13}/> Identical starting snapshot</span><span/></div>
         <div className="demo-lanes">
@@ -150,6 +162,8 @@ export function ExperimentArena({
           <div className="demo-isolate"><label htmlFor="isolate-module">Isolate one module</label><select id="isolate-module" value={isolatedModule??""} onChange={e=>{if(e.target.value)onIsolateModule(e.target.value as ModuleId);}}><option value="">Choose module</option>{available.map(m=><option key={m.id} value={m.id}>{m.shortLabel}</option>)}</select>{isolatedModule&&<button className="demo-link" disabled={!canLaunch} onClick={onStudy}>Run 3-pair study <ArrowRight size={14}/></button>}</div>
         </div>}
       </section>
+      <aside className="demo-proof-rail"><SponsorLabProof recent={recent} partners={partners} launching={launching} onLoad={onSponsorLab} onReplay={onOpenExperiment}/></aside>
+      </div>
       <footer className="demo-footer"><span>Convex · Daytona · Mastra · Firecrawl · Supermemory · Anchor Browser</span><div><button className="demo-link" onClick={onConfigure}>Advanced setup</button><button className="demo-link" onClick={onPartners}>Integrations ({ready}/{partners.length||"—"}) <ArrowUpRight size={13}/></button></div></footer>
     </div>
   </main>;
@@ -168,9 +182,11 @@ export function ExperimentScorecard({ baseline, challenger, running, replay, leg
   const scoreDelta = hasCompleteGrade(baselineEval) && hasCompleteGrade(challengerEval) && baselineEval.evaluatorVersion === challengerEval.evaluatorVersion && baselineEval.totalChecks === challengerEval.totalChecks ? challengerEval.score - baselineEval.score : null;
   const equalScores = scoreDelta === 0;
   const outcome = !bothComplete ? running ? "Experiment in progress" : "Awaiting complete results" : scoreDelta === null ? "No comparable evaluation" : equalScores ? "Equal verified correctness" : scoreDelta > 0 ? `Challenger passed ${challengerEval!.passedChecks - baselineEval!.passedChecks} more checks` : `Baseline passed ${baselineEval!.passedChecks - challengerEval!.passedChecks} more checks`;
+  const aTime=baseline?.metrics.elapsedMs,bTime=challenger?.metrics.elapsedMs;
+  const timeImprovement=bothComplete&&equalScores&&typeof aTime==="number"&&aTime>0&&typeof bTime==="number"&&bTime>0&&bTime<aTime?Math.round((1-bTime/aTime)*100):null;
   return (
     <section className="research-scorecard" aria-label="Experiment results">
-      <div className="research-scorehead"><div><span className="research-label">{replay ? "Recorded replay" : running ? "Live observation" : "Experiment record"}</span><h2>{outcome}</h2></div><span className={`research-score-status ${running ? "running" : ""}`}>{running && <span className="research-dot" />}{running ? "Streaming evidence" : "Single-run observation"}</span></div>
+      <div className="research-scorehead"><div><span className="research-label">{replay ? "Recorded replay" : running ? "Live observation" : "Experiment record"}</span><h2>{timeImprovement!==null&&timeImprovement>0?`${timeImprovement}% less time. Same correctness.`:outcome}</h2>{timeImprovement!==null&&timeImprovement>0&&<p className="scorecard-subline">Both harnesses passed {score(baseline)} independent checks.</p>}</div><span className={`research-score-status ${running ? "running" : ""}`}>{running && <span className="research-dot" />}{running ? "Streaming evidence" : "Single-run observation"}</span></div>
       <div className="result-lanes" aria-label="Measured comparison">
         {lanes.map((lane) => {
           const evaluation = lane.run?.evaluation;
