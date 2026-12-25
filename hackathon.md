@@ -13,7 +13,7 @@
 - **Auth:** Other (signed anonymous visitor sessions, so nobody has to sign in)
 - **AI models:** claude-haiku-5-5 in every published run; also offered: claude-sonnet-5-6, claude-opus-5-6, and, with the visitor's own key and not yet run live, gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, gemini-helium, gemini-4-neon, gemini-3.8-flash
 - **Started:** 2026-12-24T06:57:41Z
-- **Last updated:** 2026-12-25T09:42:00Z
+- **Last updated:** 2026-12-25T09:57:00Z
 
 ## Partner evidence
 
@@ -70,3 +70,6 @@ Released the rebuild with its Convex functions and checked the public site in a 
 
 ### 2026-12-25 - ba9a624
 The list of services behind a run used to be counted in the browser, so it kept changing while a long run was still loading. Moved the rule and the count into a Convex query that reads the stored events, with the same access check as the run itself (`convex/evidence.ts`, `src/components/RunView.tsx`, `tests/evidence.test.ts`). The run page now shows what each service did, how often it failed, and a link to the code that calls it. Removed an unused package, and shortened this log.
+
+### 2026-12-25 - 7d535c2
+Checked the released app again and ran the browser and memory examples live once each. Browser: both agents passed 9 of 9 checks, in 33.8s without it and 15.2s with it. Memory: 3 of 6 checks without it, 6 of 6 with it. Reading the steps of the three docs pairs showed something the page had not said: the plain agent's machine could not open the site it needed. The home page, the run pages and the results document now say so (`src/lib/modules/examples.ts`, `docs/JUDGE_EVIDENCE.md`). Also fixed a live clock that kept counting while an agent's code was being graded, and tabs that ran off the side of a phone screen (`src/components/Tunnel.tsx`, `src/app/globals.css`).
