@@ -38,10 +38,10 @@ export function ExperimentScorecard({ baseline, challenger, running, replay, leg
       {lanes.map(({role,title,run,evaluation})=><article className={`cmp-summary cmp-summary-${role}`} key={role}>
         <header><span className="cmp-lane-name"><span className="cmp-lane-marker">{role === "baseline" ? "1" : "2"}</span>{title}</span><Status run={run} replay={replay}/></header>
         <div className="cmp-harness-label">{run?.harnessName ?? "Waiting"}{run?.modelLabel && <span> · {run.modelLabel}</span>}</div>
-        <dl className="cmp-stats"><div><dt><Timer size={12}/> Elapsed</dt><dd><LiveElapsed source={run} replay={replay}/></dd></div><div><dt>Checks passed</dt><dd>{evaluation ? <>{evaluation.passedChecks}<small>/{evaluation.totalChecks}</small></> : "—"}</dd></div><div><dt>Model cost (est.)</dt><dd className="cmp-cost">{run?.metrics.estimatedCostUsd == null ? "—" : `$${run.metrics.estimatedCostUsd.toFixed(4)}`}</dd></div></dl>
+        <dl className="cmp-stats"><div><dt><Timer size={12}/> {run?.status === "completed" ? "Coding time" : running ? "Run clock" : "Elapsed"}</dt><dd><LiveElapsed source={run} replay={replay}/></dd></div><div><dt>Checks passed</dt><dd>{evaluation ? <>{evaluation.passedChecks}<small>/{evaluation.totalChecks}</small></> : "—"}</dd></div><div><dt>Model cost (est.)</dt><dd className="cmp-cost">{run?.metrics.estimatedCostUsd == null ? "—" : `$${run.metrics.estimatedCostUsd.toFixed(4)}`}</dd></div></dl>
         {evaluation && <div className="cmp-check-track" aria-hidden="true"><i style={{width:`${Math.max(0,Math.min(100, evaluation.passedChecks / evaluation.totalChecks * 100))}%`}}/></div>}
       </article>)}
     </div>
-    {running && <p className="cmp-footnote">Elapsed counts from each lane’s start. Final times use recorded run metrics.</p>}
+    {running && <p className="cmp-footnote">Run clocks include setup and verification; completed coding times use recorded model-run metrics.</p>}
   </section>;
 }
